@@ -1,22 +1,20 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <AssemblyName>aiw-hook</AssemblyName>
+    <RootNamespace>AiWidget.Hook</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <!-- NativeAOT would start faster but needs a platform linker; ReadyToRun keeps startup low without it.
          The runtime identifier (win-x64, osx-arm64, osx-x64) is passed by the pack scripts: dotnet publish -r <rid>. -->
     <SelfContained>false</SelfContained>
     <PublishReadyToRun>true</PublishReadyToRun>
-    <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Shared\AppPaths.cs" Link="AppPaths.cs" />
+    <!-- Linked rather than referenced: the hook runs on every Claude Code event and stays a single small assembly. -->
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
   </ItemGroup>
 
 </Project>

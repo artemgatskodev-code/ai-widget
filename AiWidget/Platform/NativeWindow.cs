@@ -1,8 +1,9 @@
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using AiWidget.Platform.MacOS;
+using AiWidget.Platform.Windows;
 using Avalonia.Controls;
 
-namespace AiWidget;
+namespace AiWidget.Platform;
 
 /// <summary>
 /// The few window traits Avalonia doesn't cover: staying out of Alt+Tab / the window cycle, staying out of
@@ -13,6 +14,7 @@ public static class NativeWindow
     /// <summary>
     /// Applies the widget's window traits. <paramref name="overFullscreen"/>: on macOS, also show on full-screen Spaces
     /// (on Windows the widget hides itself instead, see <see cref="IsFullscreenAppInFront"/>).
+    /// <paramref name="toolWindow"/>: keep it out of Alt+Tab (Windows).
     /// </summary>
     public static void Apply(TopLevel window, bool excludeFromCapture, bool overFullscreen, bool toolWindow)
     {
@@ -25,7 +27,7 @@ public static class NativeWindow
         }
         catch (Exception ex)
         {
-            Log.Write("native window: " + ex.Message);
+            Log.Error("native window", ex);
         }
     }
 
@@ -35,11 +37,6 @@ public static class NativeWindow
     [SupportedOSPlatform("windows")]
     private static class Win
     {
-        private const int GWL_EXSTYLE = -20;
-        private const long WS_EX_TOOLWINDOW = 0x00000080;
-        private const long WS_EX_APPWINDOW = 0x00040000;
-        private const uint WDA_NONE = 0x0;
-        private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
         private const int QUNS_BUSY = 2;
         private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
         private const int QUNS_PRESENTATION_MODE = 4;
@@ -47,24 +44,14 @@ public static class NativeWindow
         public static void Apply(IntPtr hwnd, bool excludeFromCapture, bool toolWindow)
         {
             if (toolWindow)
-            {
-                // Keep out of Alt+Tab.
-                var style = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-                style = (style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
-                SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(style));
-            }
+                User32.SetExStyle(hwnd, (User32.ExStyle(hwnd) | User32.WS_EX_TOOLWINDOW) & ~User32.WS_EX_APPWINDOW);
             // WDA_EXCLUDEFROMCAPTURE: visible on the monitor, absent from screen sharing, recordings and screenshots.
-            SetWindowDisplayAffinity(hwnd, excludeFromCapture ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+            User32.SetWindowDisplayAffinity(hwnd, excludeFromCapture ? User32.WDA_EXCLUDEFROMCAPTURE : User32.WDA_NONE);
         }
 
         public static bool IsFullscreenAppInFront() =>
-            SHQueryUserNotificationState(out var state) == 0
+            User32.SHQueryUserNotificationState(out var state) == 0
             && state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE;
-
-        [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
-        [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
     }
 
     [SupportedOSPlatform("macos")]

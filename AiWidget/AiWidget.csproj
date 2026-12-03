@@ -1,10 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AiWidget</AssemblyName>
     <RootNamespace>AiWidget</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -12,12 +9,14 @@
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- Small always-on widget: keep the GC lean (no background GC thread, give memory back eagerly). -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>
-    <Using Include="System.IO" />
-    <Compile Include="..\Shared\AppPaths.cs" Link="Platform\AppPaths.cs" />
+    <Using Include="AiWidget.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AiWidget.Core\AiWidget.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

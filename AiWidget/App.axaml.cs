@@ -1,19 +1,26 @@
-﻿using Avalonia;
+﻿using System.Runtime;
+using AiWidget.Core.Providers;
+using AiWidget.Core.Providers.Claude;
+using AiWidget.Core.Providers.Codex;
+using AiWidget.Services;
+using AiWidget.ViewModels;
+using AiWidget.Views;
+using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
 using Avalonia.Threading;
-using AiWidget.Providers;
 
 namespace AiWidget;
 
 public partial class App : Application
 {
+    /// <summary>Running timers tick every second; relative times ("2m ago") and limits every this many seconds.</summary>
+    private const int FullTickEvery = 20;
+
     private readonly CancellationTokenSource _cts = new();
-    private readonly HashSet<string> _limitWarned = new();
+    private readonly List<AgentSource> _sources = [];
     private TrayService? _tray;
     private MainWindow? _window;
-    private Settings _settings = new();
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -23,143 +30,92 @@ public partial class App : Application
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
         desktop.Exit += (_, _) => _tray?.Dispose();
 
-        _settings = Settings.Load();
+        var settings = Settings.Load();
+        var notifier = new Notifier(settings);
 
-        // Own simple glyphs (not brand logos): a spark for Claude, a terminal prompt for Codex.
-        var claude = new AgentViewModel(AgentKind.Claude, "Claude",
-            Geometry.Parse("M12,2 L14.2,9.8 L22,12 L14.2,14.2 L12,22 L9.8,14.2 L2,12 L9.8,9.8 Z"),
-            Color.FromRgb(0xE8, 0x87, 0x5B), filledGlyph: true);
-        var codex = new AgentViewModel(AgentKind.Codex, "Codex",
-            Geometry.Parse("M4,6 L10,12 L4,18 M13,18 L20,18"),
-            Color.FromRgb(0x7A, 0xB8, 0xFF), filledGlyph: false);
+        var claude = new AgentViewModel(AgentKind.Claude, AgentLook.Claude);
+        var codex = new AgentViewModel(AgentKind.Codex, AgentLook.Codex);
+        AgentViewModel[] agents = [claude, codex];
+        Connect(new ClaudeSource(), claude, notifier);
+        Connect(new CodexSource(), codex, notifier);
 
-        var claudeStatus = new ClaudeStatusProvider();
-        var claudeUsage = new ClaudeUsageProvider();
-        var claudeTokens = new ClaudeTokenProvider();
-        var claudeActivity = new ClaudeActivityProvider();
-        var codexProvider = new CodexProvider();
+        _window = new MainWindow(settings, agents, refreshLimits: RefreshLimits, exit: ExitApp);
+        _tray = new TrayService(this, toggleWindow: () => _window.ToggleUserVisibility(), exit: ExitApp);
 
-        _window = new MainWindow(_settings, [claude, codex], refreshLimits: claudeUsage.RequestRefresh, exit: ExitApp);
-        _tray = new TrayService(this, toggleWindow: ToggleWindow, exit: ExitApp);
+        foreach (var source in _sources) Start(source);
+        StartClock(agents, notifier);
+        _window.Show();
+        ScheduleMemoryTrim();
+    }
 
-        static void OnUi(Action a) => Dispatcher.UIThread.Post(a);
+    /// <summary>Feeds what a source learns into its view model and the notifications, on the UI thread.</summary>
+    private void Connect(AgentSource source, AgentViewModel agent, Notifier notifier)
+    {
+        static void Ui(Action action) => Dispatcher.UIThread.Post(action);
 
-        claudeStatus.SessionsChanged += s =>
+        source.SessionsChanged += s => Ui(() => agent.ApplySessions(s));
+        source.ToolsChanged += t => Ui(() => agent.ApplyTools(t));
+        source.ModelsChanged += m => Ui(() => agent.ApplyModels(m));
+        source.ToolFailed += id => Ui(() => agent.NotifyToolFailed(id));
+        source.TokensUpdated += t => Ui(() => agent.ApplyTokens(t));
+        source.Completed += (s, d) => Ui(() =>
         {
-            claudeActivity.SetActive(s.Where(x => x.Status != AgentStatus.Idle).Select(x => x.Id));
-            OnUi(() => claude.ApplySessions(s));
-        };
-        claudeActivity.Changed += t => OnUi(() => claude.ApplyTools(t));
-        claudeActivity.ToolFailed += id => OnUi(() => claude.NotifyToolFailed(id));
-        codexProvider.ToolFailed += id => OnUi(() => codex.NotifyToolFailed(id));
-        claudeStatus.Completed += (s, d) => OnUi(() => OnCompleted(claude, s, d));
-        claudeStatus.WaitingStarted += s => OnUi(() => OnWaiting(claude, s));
-        claudeUsage.Updated += snap => OnUi(() => { claude.ApplyLimits(snap); CheckLimits(claude); });
-        claudeTokens.Updated += t => OnUi(() => claude.ApplyTokens(t));
-        claudeTokens.ModelsUpdated += m => OnUi(() => claude.ApplyModels(m));
+            agent.MarkDone(s, d);
+            notifier.TurnCompleted(agent, s, d);
+        });
+        source.WaitingStarted += s => Ui(() => notifier.WaitingStarted(agent, s));
+        source.LimitsUpdated += l => Ui(() =>
+        {
+            agent.ApplyLimits(l);
+            notifier.CheckLimits(agent);
+        });
+        _sources.Add(source);
+    }
 
-        codexProvider.SessionsChanged += s => OnUi(() => codex.ApplySessions(s));
-        codexProvider.Completed += (s, d) => OnUi(() => OnCompleted(codex, s, d));
-        codexProvider.WaitingStarted += s => OnUi(() => OnWaiting(codex, s));
-        codexProvider.LimitsUpdated += snap => OnUi(() => { codex.ApplyLimits(snap); CheckLimits(codex); });
-        codexProvider.TokensUpdated += t => OnUi(() => codex.ApplyTokens(t));
+    private void Start(AgentSource source) =>
+        Task.Run(async () =>
+        {
+            try
+            {
+                await source.RunAsync(_cts.Token);
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                Log.Error($"{source.Kind} stopped", ex);
+            }
+        });
 
-        Start(claudeStatus.RunAsync);
-        Start(claudeUsage.RunAsync);
-        Start(claudeTokens.RunAsync);
-        Start(claudeActivity.RunAsync);
-        Start(codexProvider.RunAsync);
-
-        // 1s tick for running timers; relative times and limits every 20s.
+    private void StartClock(IReadOnlyList<AgentViewModel> agents, Notifier notifier)
+    {
         var ticks = 0;
         var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
         {
-            var full = ++ticks % 20 == 0;
-            // Running timers only matter while the card is open; otherwise refresh every 20s.
+            var full = ++ticks % FullTickEvery == 0;
+            // Running timers only matter while the card is open; otherwise refresh on the full ticks.
             if (!full && _window?.IsCardOpen != true) return;
-            claude.Tick(full);
-            codex.Tick(full);
-            if (full) { CheckLimits(claude); CheckLimits(codex); }
+            foreach (var agent in agents)
+            {
+                agent.Tick(full);
+                if (full) notifier.CheckLimits(agent);
+            }
         };
         tick.Start();
+    }
 
-        _window.Show();
-
-        // The first pass reads today's transcripts in full; give that memory back once it's done.
-        var trim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        trim.Tick += (_, _) =>
+    /// <summary>The first pass reads today's transcripts in full; give that memory back once it's done.</summary>
+    private static void ScheduleMemoryTrim() =>
+        DispatcherTimer.RunOnce(() =>
         {
-            trim.Stop();
-            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
             GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        };
-        trim.Start();
-    }
+        }, TimeSpan.FromSeconds(30));
 
-    private void OnCompleted(AgentViewModel vm, SessionInfo session, TimeSpan? duration)
+    private void RefreshLimits()
     {
-        vm.MarkDone(session, duration);
-        var text = string.IsNullOrEmpty(session.Project) ? "Task complete" : session.Project;
-        if (duration is { } d) text += $" · in {Fmt.Elapsed(d)}";
-        Toast(vm, session, $"{vm.Name} finished", text);
+        foreach (var source in _sources) source.RequestLimitsRefresh();
     }
-
-    private void OnWaiting(AgentViewModel vm, SessionInfo session)
-    {
-        var text = string.IsNullOrEmpty(session.Project) ? "" : session.Project;
-        if (!string.IsNullOrEmpty(session.Message)) text = string.IsNullOrEmpty(text) ? session.Message : $"{text}: {session.Message}";
-        Toast(vm, session, $"{vm.Name} needs permission", text);
-    }
-
-    private void Toast(AgentViewModel vm, SessionInfo? session, string title, string text)
-    {
-        if (!_settings.ToastEnabled) return;
-        // The user is already looking at that window: the badge on the plate is enough.
-        if (_settings.QuietWhenFocused && WindowFocus.IsForeground(vm.Kind, session)) return;
-        ToastWindow.Show(title, text, vm.Accent, _settings.ExcludeFromCapture, onClick: () => FocusSession(vm, session));
-    }
-
-    /// <summary>Toast once per window and threshold (per reset period) when remaining drops to 20% / 5%.</summary>
-    private void CheckLimits(AgentViewModel vm)
-    {
-        if (!_settings.LimitWarnings) return;
-        foreach (var row in vm.Limits)
-        {
-            var w = row.Window;
-            var remaining = w.Remaining;
-            var threshold = remaining <= AgentViewModel.CriticalThreshold ? AgentViewModel.CriticalThreshold
-                : remaining <= AgentViewModel.LowThreshold ? AgentViewModel.LowThreshold
-                : 0;
-            if (threshold == 0) continue;
-
-            var key = $"{vm.Name}|{w.Label}|{threshold}|{w.ResetsAt:O}";
-            if (!_limitWarned.Add(key)) continue;
-            // Crossing straight to critical: don't also send the 20% warning later.
-            if (threshold == AgentViewModel.CriticalThreshold) _limitWarned.Add($"{vm.Name}|{w.Label}|{AgentViewModel.LowThreshold}|{w.ResetsAt:O}");
-
-            var reset = w.ResetsAt is { } r ? $", resets in {Fmt.Duration(r - DateTimeOffset.Now)}" : "";
-            if (_settings.ToastEnabled)
-                ToastWindow.Show($"{vm.Name}: {w.Label} limit almost used up", $"{remaining:0}% left{reset}", vm.Accent,
-                    _settings.ExcludeFromCapture);
-        }
-    }
-
-    public static void FocusSession(AgentViewModel vm, SessionInfo? session)
-    {
-        var target = session ?? vm.FocusTarget();
-        var result = WindowFocus.Focus(vm.Kind, target);
-        Log.Write($"focus {vm.Name} session={target?.Project} {result}");
-    }
-
-    private void Start(Func<CancellationToken, Task> run) =>
-        Task.Run(async () =>
-        {
-            try { await run(_cts.Token); }
-            catch (OperationCanceledException) { }
-        });
-
-    private void ToggleWindow() => _window?.ToggleUserVisibility();
 
     private void ExitApp()
     {
@@ -168,6 +124,7 @@ public partial class App : Application
         _tray?.Dispose();
         _tray = null;
         ToastWindow.CloseAll();
+        foreach (var source in _sources.OfType<IDisposable>()) source.Dispose();
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 }

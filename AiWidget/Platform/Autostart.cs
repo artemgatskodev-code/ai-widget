@@ -2,7 +2,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using Microsoft.Win32;
 
-namespace AiWidget;
+namespace AiWidget.Platform;
 
 /// <summary>Start the widget at login. Windows: HKCU\…\Run. macOS: a LaunchAgent in ~/Library/LaunchAgents.</summary>
 public static class Autostart
@@ -23,7 +23,10 @@ public static class Autostart
                 if (OperatingSystem.IsWindows()) return Win.Enabled;
                 if (OperatingSystem.IsMacOS()) return File.Exists(Mac.PlistPath);
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                Log.Error("autostart", ex);
+            }
             return false;
         }
         set

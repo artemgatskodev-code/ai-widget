@@ -2,11 +2,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 
+namespace AiWidget.Hook;
+
 /// <summary>
 /// The hook's parent-process chain (nearest first), so the widget can find the terminal / editor window
 /// that hosts the session. Windows: one Toolhelp snapshot. macOS: proc_pidinfo per ancestor (no child processes).
 /// </summary>
-static class ProcessTree
+internal static class ProcessTree
 {
     public static int[] Ancestors(int maxDepth = 12)
     {
