@@ -1,0 +1,342 @@
+﻿<Window x:Class="AiWidget.MainWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AiWidget"
+        Title="AI Widget"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        CanResize="False" SizeToContent="WidthAndHeight"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        UseLayoutRounding="True">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="PlateBg" Color="#EE1E1E25" />
+        <SolidColorBrush x:Key="Muted" Color="#FF9A9AA6" />
+        <SolidColorBrush x:Key="WaitBrush" Color="#FFF0A33A" />
+        <SolidColorBrush x:Key="DoneBrush" Color="#FF3DDC84" />
+        <SolidColorBrush x:Key="CritBrush" Color="#FFE5534B" />
+
+        <!-- A sub-agent helper: a small tile of its own that pops in next to its parent -->
+        <DataTemplate x:Key="HelperTemplate" DataType="local:PetViewModel">
+            <Grid Classes="helper" Width="22" Height="22" Margin="0,0.5" IsHitTestVisible="False" RenderTransformOrigin="50%,50%">
+                <Grid.RenderTransform>
+                    <ScaleTransform />
+                </Grid.RenderTransform>
+                <Ellipse Fill="#FF2B2B34" />
+                <Ellipse Classes="helperRing" Stroke="{Binding Accent}" StrokeThickness="1.6" StrokeDashArray="3,2"
+                         RenderTransformOrigin="50%,50%">
+                    <Ellipse.RenderTransform>
+                        <RotateTransform />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <Viewbox Margin="1.5">
+                    <local:Mascot />
+                </Viewbox>
+            </Grid>
+        </DataTemplate>
+
+        <!-- One tile on the plate: the agent, or one of its sessions -->
+        <DataTemplate x:Key="TileTemplate" DataType="local:PetViewModel">
+          <StackPanel Orientation="Horizontal">
+            <Grid Classes="tile" Width="40" Height="40" Margin="3" Background="Transparent" Cursor="Hand"
+                  PointerExited="Tile_PointerExited"
+                  Classes.mascot="{Binding UseMascot}"
+                  Classes.working="{Binding Indicator, Converter={x:Static local:Is.Equal}, ConverterParameter=Working}"
+                  Classes.waiting="{Binding Indicator, Converter={x:Static local:Is.Equal}, ConverterParameter=Waiting}"
+                  Classes.done="{Binding Indicator, Converter={x:Static local:Is.Equal}, ConverterParameter=Done}"
+                  Classes.low="{Binding LimitLevel, Converter={x:Static local:Is.Equal}, ConverterParameter=Low}"
+                  Classes.critical="{Binding LimitLevel, Converter={x:Static local:Is.Equal}, ConverterParameter=Critical}">
+                <Ellipse x:Name="Base" Fill="#FF2B2B34" StrokeThickness="0" />
+                <Path x:Name="Glyph" Data="{Binding Glyph}" Stroke="{Binding Accent}" Fill="{Binding GlyphFill}"
+                      StrokeThickness="2.2" Stretch="Uniform" Margin="11"
+                      StrokeJoin="Round" StrokeLineCap="Round" Opacity="0.55" />
+                <Ellipse x:Name="Ring" Stroke="{Binding Accent}" StrokeThickness="2.5"
+                         StrokeDashArray="4,3" RenderTransformOrigin="50%,50%">
+                    <Ellipse.RenderTransform>
+                        <RotateTransform />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <local:Mascot IsVisible="{Binding UseMascot}" />
+                <Ellipse x:Name="Badge" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top"
+                         Margin="0,-1,-1,0" Stroke="#FF1E1E25" StrokeThickness="2" IsVisible="False" />
+                <!-- number of parallel sessions -->
+                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-2,0,0,-2"
+                        MinWidth="15" Height="15" CornerRadius="7.5" Padding="3,0"
+                        Background="#FF3A3A46" BorderBrush="#FF1E1E25" BorderThickness="1.5"
+                        IsVisible="{Binding ShowCount}">
+                    <TextBlock Text="{Binding CountText}" Foreground="White" FontSize="9" FontWeight="Bold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding HelperPets}" ItemTemplate="{StaticResource HelperTemplate}"
+                          VerticalAlignment="Center" Margin="-2,0,3,0" />
+          </StackPanel>
+        </DataTemplate>
+
+        <!-- One agent section in the hover card -->
+        <DataTemplate x:Key="CardTemplate" DataType="local:AgentViewModel">
+            <StackPanel Classes.done="{Binding Indicator, Converter={x:Static local:Is.Equal}, ConverterParameter=Done}"
+                        Classes.stale="{Binding LimitsStale}">
+                <!-- divider between agents -->
+                <Border Height="1" Background="#1AFFFFFF" Margin="-14,2,-14,12" IsVisible="{Binding ShowDivider}" />
+
+                <!-- header: name, plan, tokens used today -->
+                <DockPanel Margin="0,0,0,6">
+                    <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{StaticResource Muted}" ToolTip.Tip="{Binding TokensDetail}"
+                               IsVisible="{Binding HasTokens}">
+                        <Run Text="{Binding TokensShort, Mode=OneWay}" Foreground="#FFD0D0D8" FontWeight="SemiBold" />
+                        <Run Text=" today" />
+                    </TextBlock>
+                    <Ellipse Width="8" Height="8" Fill="{Binding Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="White" FontSize="14" VerticalAlignment="Center" />
+                    <Border Margin="7,0,0,0" Padding="5,1" CornerRadius="4" Background="#FF2C2C36" VerticalAlignment="Center"
+                            HorizontalAlignment="Left" IsVisible="{Binding HasPlan}">
+                        <TextBlock Text="{Binding Plan}" Foreground="#FFB4B4C0" FontSize="10" FontWeight="SemiBold" />
+                    </Border>
+                </DockPanel>
+
+                <!-- nothing running: one status line -->
+                <TextBlock Classes="statusLine" Text="{Binding StatusText}" Foreground="{StaticResource Muted}"
+                           FontSize="12" Margin="16,0,0,10" TextTrimming="CharacterEllipsis"
+                           IsVisible="{Binding ShowStatusLine}" />
+
+                <!-- running sessions -->
+                <ItemsControl ItemsSource="{Binding ActiveSessions}" Margin="0,0,0,8">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="local:SessionRowViewModel">
+                            <Grid Classes="row" Classes.waiting="{Binding IsWaiting}" Margin="0,0,0,6"
+                                  ColumnDefinitions="16,*,Auto" RowDefinitions="Auto,Auto">
+                                <Ellipse Classes="dot" Width="6" Height="6" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                         Margin="1,0,0,0"
+                                         Fill="{Binding $parent[ItemsControl].DataContext.Accent}" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Project}" Foreground="#FFE4E4EA" FontSize="12"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="140" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Model}" Foreground="#FF7E7E8A" FontSize="11" Margin="6,0,0,0"
+                                               VerticalAlignment="Center" IsVisible="{Binding HasModel}" />
+                                </StackPanel>
+                                <TextBlock Classes="time" Grid.Column="2" Text="{Binding Time}" Foreground="{StaticResource Muted}"
+                                           FontSize="11.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4,0,0" Padding="7,3"
+                                        CornerRadius="5" Background="#1FF0A33A" IsVisible="{Binding IsWaiting}">
+                                    <TextBlock Text="{Binding Message}" Foreground="{StaticResource WaitBrush}" FontSize="11"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- limits: one line per window -->
+                <DockPanel Margin="0,0,0,4" IsVisible="{Binding HasLimits}">
+                    <TextBlock Classes="limitsAge" DockPanel.Dock="Right" Text="{Binding LimitsAge}" FontSize="10.5"
+                               Foreground="#FF6E6E7A" ToolTip.Tip="{Binding LimitsNote}" />
+                    <TextBlock Text="LIMITS" FontSize="9.5" FontWeight="SemiBold" Foreground="#FF6E6E7A" VerticalAlignment="Center" />
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Limits}" Margin="0,0,0,10">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="local:LimitRowViewModel">
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" MinWidth="38" />
+                                    <ColumnDefinition Width="Auto" MinWidth="52" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" Foreground="#FFB4B4C0" FontSize="11" VerticalAlignment="Center" />
+                                <ProgressBar Grid.Column="1" Classes="limit"
+                                             Value="{Binding Remaining, Mode=OneWay}" Foreground="{Binding BarBrush}"
+                                             VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Percent}" Foreground="#FFE4E4EA" FontSize="11.5"
+                                           FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <TextBlock Grid.Column="3" Text="{Binding ResetText}" Foreground="{StaticResource Muted}" FontSize="11"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"
+                                           ToolTip.Tip="until the window resets" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Window.Styles>
+        <!-- ===== tiles: what WPF did with DataTriggers ===== -->
+        <Style Selector="Grid.tile Ellipse#Ring">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+        <!-- the mascot acts out every state itself... -->
+        <Style Selector="Grid.tile.mascot Path#Glyph">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Grid.tile.mascot Ellipse#Ring">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <!-- ...but keeps the spinning ring while working: the clearest "busy" signal at a glance -->
+        <Style Selector="Grid.tile.mascot.working Ellipse#Ring">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- limits running low: coloured outline -->
+        <Style Selector="Grid.tile.low Ellipse#Base">
+            <Setter Property="Stroke" Value="{StaticResource WaitBrush}" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+        </Style>
+        <Style Selector="Grid.tile.critical Ellipse#Base">
+            <Setter Property="Stroke" Value="{StaticResource CritBrush}" />
+            <Setter Property="StrokeThickness" Value="2" />
+        </Style>
+
+        <Style Selector="Grid.tile.working Path#Glyph, Grid.tile.waiting Path#Glyph, Grid.tile.done Path#Glyph">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Grid.tile.working Ellipse#Ring">
+            <Setter Property="Opacity" Value="1" />
+            <Style.Animations>
+                <Animation Duration="0:0:1.6" IterationCount="INFINITE">
+                    <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="Grid.tile.waiting Ellipse#Ring">
+            <Setter Property="Stroke" Value="{StaticResource WaitBrush}" />
+            <Setter Property="StrokeDashArray" Value="{x:Null}" />
+            <Style.Animations>
+                <Animation Duration="0:0:0.6" IterationCount="INFINITE" PlaybackDirection="Alternate">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.3" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="Grid.tile.waiting Ellipse#Badge">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Fill" Value="{StaticResource WaitBrush}" />
+        </Style>
+        <Style Selector="Grid.tile.done Ellipse#Badge">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Fill" Value="{StaticResource DoneBrush}" />
+            <Style.Animations>
+                <Animation Duration="0:0:0.9" IterationCount="INFINITE" PlaybackDirection="Alternate">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.35" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+
+        <!-- helpers pop in and their ring spins -->
+        <Style Selector="Grid.helper">
+            <Style.Animations>
+                <Animation Duration="0:0:0.35" FillMode="Forward" Easing="BackEaseOut">
+                    <KeyFrame Cue="0%">
+                        <Setter Property="ScaleTransform.ScaleX" Value="0" />
+                        <Setter Property="ScaleTransform.ScaleY" Value="0" />
+                    </KeyFrame>
+                    <KeyFrame Cue="100%">
+                        <Setter Property="ScaleTransform.ScaleX" Value="1" />
+                        <Setter Property="ScaleTransform.ScaleY" Value="1" />
+                    </KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <Style Selector="Ellipse.helperRing">
+            <Style.Animations>
+                <Animation Duration="0:0:1.2" IterationCount="INFINITE">
+                    <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+
+        <!-- ===== hover card ===== -->
+        <Style Selector="StackPanel.done TextBlock.statusLine">
+            <Setter Property="Foreground" Value="{StaticResource DoneBrush}" />
+        </Style>
+        <Style Selector="StackPanel.stale TextBlock.limitsAge">
+            <Setter Property="Foreground" Value="{StaticResource WaitBrush}" />
+        </Style>
+        <Style Selector="Grid.row.waiting Ellipse.dot">
+            <Setter Property="Fill" Value="{x:Null}" />
+            <Setter Property="Stroke" Value="{StaticResource WaitBrush}" />
+            <Setter Property="StrokeThickness" Value="1.6" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="Grid.row.waiting TextBlock.time">
+            <Setter Property="Foreground" Value="{StaticResource WaitBrush}" />
+        </Style>
+
+        <!-- thin bar for limits -->
+        <Style Selector="ProgressBar.limit">
+            <Setter Property="Height" Value="5" />
+            <Setter Property="MinHeight" Value="5" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Minimum" Value="0" />
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="CornerRadius" Value="2.5" />
+            <Setter Property="Background" Value="#FF34343E" />
+        </Style>
+        <Style Selector="ProgressBar.limit:horizontal">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="5" />
+        </Style>
+    </Window.Styles>
+
+    <Grid Margin="6">
+        <Border x:Name="Plate" CornerRadius="15" Background="{StaticResource PlateBg}"
+                BorderBrush="#33FFFFFF" BorderThickness="1" Padding="3">
+            <Border.ContextMenu>
+                <ContextMenu x:Name="Menu">
+                    <MenuItem x:Name="ToastItem" Header="Notifications" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="QuietItem" Header="Stay quiet when the agent's window is active" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="LimitWarnItem" Header="Warn about limits (20% / 5%)" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="MascotItem" Header="Mascots instead of icons" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="SeasonalItem" Header="Seasonal decorations" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="DimItem" Header="Dim when idle" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="FullscreenItem" Header="Hide during full-screen apps" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="CaptureItem" Header="Hide from screen sharing and recording" ToggleType="CheckBox" Click="Option_Click" />
+                    <MenuItem x:Name="AutostartItem" Header="Start with Windows" ToggleType="CheckBox" Click="AutostartItem_Click" />
+                    <Separator />
+                    <MenuItem Header="Refresh limits" Click="Refresh_Click" />
+                    <MenuItem x:Name="HideItem" Header="Hide (restore from tray)" Click="Hide_Click" />
+                    <MenuItem Header="Exit" Click="Exit_Click" />
+                </ContextMenu>
+            </Border.ContextMenu>
+            <!-- agents, each with one tile per pet (several when sessions run in parallel) -->
+            <ItemsControl x:Name="Tiles">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="local:AgentViewModel">
+                        <ItemsControl ItemsSource="{Binding Pets}" ItemTemplate="{StaticResource TileTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <Popup x:Name="Card" PlacementTarget="{Binding #Plate}" Placement="BottomEdgeAlignedLeft"
+               VerticalOffset="6" IsLightDismissEnabled="False" Opened="Card_Opened">
+            <Border x:Name="CardBody" Width="300" CornerRadius="12" Background="#F51E1E25"
+                    BorderBrush="#26FFFFFF" BorderThickness="1" Padding="14,12,14,2" Margin="0,0,8,8"
+                    BoxShadow="0 2 12 0 #80000000">
+                <StackPanel>
+                    <ItemsControl x:Name="CardItems" ItemTemplate="{StaticResource CardTemplate}" />
+                    <!-- late at night with agents still busy -->
+                    <Border x:Name="NightHint" IsVisible="False" Margin="-14,0,-14,-2" Padding="14,8"
+                            Background="#145468C8" CornerRadius="0,0,11,11">
+                        <TextBlock x:Name="NightHintText" Foreground="#FFA8B4F0" FontSize="11" TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>

@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Microsoft.Win32;
 
 namespace AiWidget;
 
 public sealed class Settings
 {
+    // Position in screen units of the windowing system (physical pixels on Windows).
     public double? Left { get; set; }
     public double? Top { get; set; }
 
@@ -33,9 +33,10 @@ public sealed class Settings
     /// <summary>Seasonal decorations on the mascots (Santa hat, lights, snow in December).</summary>
     public bool SeasonalDecor { get; set; } = true;
 
-    private static readonly string Dir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiWidget");
-    private static readonly string FilePath = Path.Combine(Dir, "settings.json");
+    private static readonly string Dir = AppPaths.DataDir;
+    // AIW_INSTANCE (development, see SingleInstance) keeps a second widget's settings apart.
+    private static readonly string FilePath = Path.Combine(Dir,
+        Environment.GetEnvironmentVariable("AIW_INSTANCE") is { Length: > 0 } s ? $"settings.{s}.json" : "settings.json");
 
     public static Settings Load()
     {
@@ -56,27 +57,5 @@ public sealed class Settings
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
-    }
-
-    // ---- Autostart (HKCU\...\Run) ----
-
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunName = "AiWidget";
-
-    public static bool AutostartEnabled
-    {
-        get
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunName) is string;
-        }
-        set
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value)
-                key.SetValue(RunName, $"\"{Environment.ProcessPath}\"");
-            else
-                key.DeleteValue(RunName, throwOnMissingValue: false);
-        }
     }
 }

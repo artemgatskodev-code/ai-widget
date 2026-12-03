@@ -1,7 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Windows.Media;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace AiWidget;
 
@@ -47,9 +48,8 @@ public sealed class AgentViewModel : ObservableObject
         Kind = kind;
         Name = name;
         Glyph = glyph;
-        Glyph.Freeze();
-        Accent = new SolidColorBrush(accent);
-        Accent.Freeze();
+        AccentColor = accent;
+        Accent = new ImmutableSolidColorBrush(accent);
         GlyphFill = filledGlyph ? Accent : Brushes.Transparent;
         UpdatePets();
     }
@@ -57,8 +57,12 @@ public sealed class AgentViewModel : ObservableObject
     public AgentKind Kind { get; }
     public string Name { get; }
     public Geometry Glyph { get; }
-    public Brush Accent { get; }
-    public Brush GlyphFill { get; }
+    public Color AccentColor { get; }
+    public IBrush Accent { get; }
+    public IBrush GlyphFill { get; }
+
+    /// <summary>A divider above this agent's section in the hover card (all but the first).</summary>
+    public bool ShowDivider { get; set; }
 
     public ObservableCollection<LimitRowViewModel> Limits { get; } = new();
     public ObservableCollection<SessionRowViewModel> ActiveSessions { get; } = new();
@@ -490,8 +494,9 @@ public sealed class PetViewModel : ObservableObject
 
     public AgentKind Kind => Agent.Kind;
     public Geometry Glyph => Agent.Glyph;
-    public Brush Accent => Agent.Accent;
-    public Brush GlyphFill => Agent.GlyphFill;
+    public IBrush Accent => Agent.Accent;
+    public IBrush GlyphFill => Agent.GlyphFill;
+    public Color AccentColor => Agent.AccentColor;
 
     public Indicator Indicator { get => _indicator; private set => Set(ref _indicator, value); }
     public ToolKind Tool { get => _tool; private set => Set(ref _tool, value); }
@@ -650,7 +655,7 @@ public sealed class LimitRowViewModel : ObservableObject
         : Window.ResetsAt is { } r ? Fmt.Duration(r - DateTimeOffset.Now)
         : "";
 
-    public Brush BarBrush => Remaining switch
+    public IBrush BarBrush => Remaining switch
     {
         > 50 => Brushes.MediumSeaGreen,
         > AgentViewModel.LowThreshold => Brushes.Goldenrod,

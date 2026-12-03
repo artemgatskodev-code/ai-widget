@@ -11,8 +11,7 @@ public sealed class ClaudeStatusProvider
     private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan DeleteAfter = TimeSpan.FromDays(2);
 
-    public static string StatusDir { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiWidget", "claude");
+    public static string StatusDir { get; } = AppPaths.AgentDir("claude");
 
     private Dictionary<string, string> _lastStates = new();
     private bool _initialized;

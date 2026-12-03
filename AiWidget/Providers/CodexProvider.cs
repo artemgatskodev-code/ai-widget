@@ -13,7 +13,7 @@ public sealed class CodexProvider
     private static readonly TimeSpan TrackWindow = TimeSpan.FromDays(2);
 
     private static readonly string SessionsRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
+        AppPaths.Home, ".codex", "sessions");
 
     private sealed class FileState
     {
@@ -148,8 +148,7 @@ public sealed class CodexProvider
 
     private static readonly TimeSpan WaitingStaleAfter = TimeSpan.FromHours(12);
 
-    private static readonly string HookDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiWidget", "codex");
+    private static readonly string HookDir = AppPaths.AgentDir("codex");
 
     private static readonly System.Text.RegularExpressions.Regex ThreadIdRegex =
         new(@"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$",

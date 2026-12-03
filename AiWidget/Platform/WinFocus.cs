@@ -1,13 +1,40 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace AiWidget;
 
-/// <summary>Finds and activates the window that hosts an agent session (terminal, VS Code, Codex app).</summary>
-public static class WindowFocus
+/// <summary>Windows: finds and activates the window that hosts an agent session (terminal, VS Code, Codex app).</summary>
+[SupportedOSPlatform("windows")]
+internal static class WinFocus
 {
     private static readonly string[] CodexProcessNames = ["ChatGPT", "Codex"];
+
+    /// <summary>Brings the session's window forward; for VS Code sessions also reveals the agent's chat. Returns a log line.</summary>
+    public static string Focus(AgentKind kind, SessionInfo? target)
+    {
+        var hwnd = FindWindow(kind, target);
+        bool ok; var via = "window";
+        if (kind == AgentKind.Codex && WindowFocus.IsVsCodeSession(target))
+        {
+            // Bring the project's VS Code window forward first: VS Code hands the URI to the last active window.
+            if (hwnd != IntPtr.Zero) Activate(hwnd);
+            via = "codex-uri"; ok = WindowFocus.OpenCodexChatInVsCode(target);
+        }
+        else if (kind == AgentKind.Claude && target is not null && IsClaudeVsCodeExtensionSession(target))
+        {
+            // Same for the Claude Code extension: window first, then reveal the session's tab.
+            if (hwnd != IntPtr.Zero) Activate(hwnd);
+            via = "claude-uri"; ok = WindowFocus.OpenClaudeSessionInVsCode(target);
+        }
+        else
+        {
+            ok = hwnd != IntPtr.Zero ? Activate(hwnd)
+                : kind == AgentKind.Codex && ReopenCodex();
+        }
+        return $"hwnd={hwnd} via={via} ok={ok}";
+    }
 
     /// <summary>Best window for the session, or IntPtr.Zero.</summary>
     public static IntPtr FindWindow(AgentKind kind, SessionInfo? session)
@@ -97,47 +124,9 @@ public static class WindowFocus
         return i >= 0 && i + 1 < names.Count && names[i + 1].Equals("Code", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Reveals this session's Claude Code tab (or sidebar) in the active VS Code window.</summary>
-    public static bool OpenClaudeSessionInVsCode(SessionInfo session) =>
-        OpenUri($"vscode://anthropic.claude-code/open?session={Uri.EscapeDataString(session.Id)}");
+    private static string ProcessName(int pid) => WindowFocus.ProcessName(pid);
 
-    private static string ProcessName(int pid)
-    {
-        try
-        {
-            using var p = Process.GetProcessById(pid);
-            return p.ProcessName;
-        }
-        catch { return ""; }
-    }
-
-    private static bool OpenUri(string uri)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-            return true;
-        }
-        catch { return false; }
-    }
-
-    public static bool IsVsCodeSession(SessionInfo? s) =>
-        s?.Origin?.Contains("vscode", StringComparison.OrdinalIgnoreCase) == true && !string.IsNullOrEmpty(s.Project);
-
-    private static readonly System.Text.RegularExpressions.Regex ThreadIdInFileName =
-        new(@"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    /// <summary>
-    /// Opens the Codex panel in the active VS Code window on this session's chat.
-    /// The extension's URI handler (vscode://openai.chatgpt/…) opens the sidebar and navigates to /local/&lt;thread id&gt;;
-    /// the thread id is the UUID at the end of the rollout file name.
-    /// </summary>
-    public static bool OpenCodexChatInVsCode(SessionInfo? session)
-    {
-        var id = session is null ? null : ThreadIdInFileName.Match(session.Id) is { Success: true } m ? m.Groups[1].Value : null;
-        return OpenUri(id is null ? "vscode://openai.chatgpt/" : $"vscode://openai.chatgpt/local/{id}");
-    }
+    private static bool IsVsCodeSession(SessionInfo? s) => WindowFocus.IsVsCodeSession(s);
 
     /// <summary>VS Code window whose title mentions the project folder ("file - project - Visual Studio Code").</summary>
     private static IntPtr FindVsCodeWindow(string project)

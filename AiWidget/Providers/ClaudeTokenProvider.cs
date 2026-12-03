@@ -10,7 +10,7 @@ namespace AiWidget.Providers;
 public sealed class ClaudeTokenProvider
 {
     private static readonly string ProjectsRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        AppPaths.Home, ".claude", "projects");
 
     private static readonly byte[] KUsage = "\"usage\""u8.ToArray();
     private static readonly byte[] KAssistant = "\"assistant\""u8.ToArray();

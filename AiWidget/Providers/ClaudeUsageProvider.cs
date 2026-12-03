@@ -7,7 +7,7 @@ namespace AiWidget.Providers;
 
 /// <summary>
 /// Polls Claude subscription usage via the (undocumented) OAuth usage endpoint that
-/// Claude Code's /usage uses. Reads the access token from ~/.claude/.credentials.json.
+/// Claude Code's /usage uses. Reads the access token via <see cref="ClaudeCredentials"/> (file or macOS Keychain).
 /// Never refreshes the token itself (that would rotate Claude Code's refresh token)
 /// and never logs or stores it.
 /// </summary>
@@ -16,9 +16,6 @@ public sealed class ClaudeUsageProvider
     private const string UsageUrl = "https://api.anthropic.com/api/oauth/usage";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan BackoffInterval = TimeSpan.FromMinutes(5);
-
-    private static readonly string CredentialsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", ".credentials.json");
 
     private static readonly (string Key, string Label)[] KnownWindows =
     [
@@ -82,8 +79,7 @@ public sealed class ClaudeUsageProvider
         long expiresAt;
         try
         {
-            using var fs = new FileStream(CredentialsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var cred = await JsonDocument.ParseAsync(fs, cancellationToken: ct).ConfigureAwait(false);
+            using var cred = await ClaudeCredentials.ReadAsync(ct).ConfigureAwait(false) ?? throw new FileNotFoundException();
             var oauth = cred.RootElement.GetProperty("claudeAiOauth");
             token = oauth.GetProperty("accessToken").GetString();
             expiresAt = oauth.TryGetProperty("expiresAt", out var e) && e.ValueKind == JsonValueKind.Number ? e.GetInt64() : 0;
@@ -150,8 +146,7 @@ public sealed class ClaudeUsageProvider
 
     // ---- cache of the last good values (only usage numbers, never the token) ----
 
-    private static readonly string CachePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiWidget", "claude-usage.json");
+    private static readonly string CachePath = Path.Combine(AppPaths.DataDir, "claude-usage.json");
 
     private sealed record CacheDto(List<CacheWindow> Windows, DateTimeOffset UpdatedAt, string? Plan);
     private sealed record CacheWindow(string Label, double UsedPercent, DateTimeOffset? ResetsAt);

@@ -1,29 +1,27 @@
-﻿using System.Windows;
-using System.Windows.Media;
-using System.Windows.Threading;
+﻿using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Threading;
 using AiWidget.Providers;
 
 namespace AiWidget;
 
 public partial class App : Application
 {
-    private Mutex? _singleInstance;
     private readonly CancellationTokenSource _cts = new();
     private readonly HashSet<string> _limitWarned = new();
     private TrayService? _tray;
     private MainWindow? _window;
     private Settings _settings = new();
 
-    protected override void OnStartup(StartupEventArgs e)
-    {
-        base.OnStartup(e);
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
-        _singleInstance = new Mutex(true, @"Local\AiWidget.SingleInstance", out var isFirst);
-        if (!isFirst)
-        {
-            Shutdown();
-            return;
-        }
+    public override void OnFrameworkInitializationCompleted()
+    {
+        base.OnFrameworkInitializationCompleted();
+        if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        desktop.Exit += (_, _) => _tray?.Dispose();
 
         _settings = Settings.Load();
 
@@ -42,9 +40,9 @@ public partial class App : Application
         var codexProvider = new CodexProvider();
 
         _window = new MainWindow(_settings, [claude, codex], refreshLimits: claudeUsage.RequestRefresh, exit: ExitApp);
-        _tray = new TrayService(toggleWindow: ToggleWindow, exit: ExitApp);
+        _tray = new TrayService(this, toggleWindow: ToggleWindow, exit: ExitApp);
 
-        void OnUi(Action a) => Dispatcher.BeginInvoke(a);
+        static void OnUi(Action a) => Dispatcher.UIThread.Post(a);
 
         claudeStatus.SessionsChanged += s =>
         {
@@ -116,10 +114,10 @@ public partial class App : Application
 
     private void Toast(AgentViewModel vm, SessionInfo? session, string title, string text)
     {
-        if (!_settings.ToastEnabled || _tray is null) return;
+        if (!_settings.ToastEnabled) return;
         // The user is already looking at that window: the badge on the plate is enough.
         if (_settings.QuietWhenFocused && WindowFocus.IsForeground(vm.Kind, session)) return;
-        _tray.Notify(title, text, onClick: () => FocusSession(vm, session));
+        ToastWindow.Show(title, text, vm.Accent, _settings.ExcludeFromCapture, onClick: () => FocusSession(vm, session));
     }
 
     /// <summary>Toast once per window and threshold (per reset period) when remaining drops to 20% / 5%.</summary>
@@ -142,33 +140,16 @@ public partial class App : Application
 
             var reset = w.ResetsAt is { } r ? $", resets in {Fmt.Duration(r - DateTimeOffset.Now)}" : "";
             if (_settings.ToastEnabled)
-                _tray?.Notify($"{vm.Name}: {w.Label} limit almost used up", $"{remaining:0}% left{reset}");
+                ToastWindow.Show($"{vm.Name}: {w.Label} limit almost used up", $"{remaining:0}% left{reset}", vm.Accent,
+                    _settings.ExcludeFromCapture);
         }
     }
 
     public static void FocusSession(AgentViewModel vm, SessionInfo? session)
     {
         var target = session ?? vm.FocusTarget();
-        var hwnd = WindowFocus.FindWindow(vm.Kind, target);
-        bool ok; var via = "window";
-        if (vm.Kind == AgentKind.Codex && WindowFocus.IsVsCodeSession(target))
-        {
-            // Bring the project's VS Code window forward first: VS Code hands the URI to the last active window.
-            if (hwnd != IntPtr.Zero) WindowFocus.Activate(hwnd);
-            via = "codex-uri"; ok = WindowFocus.OpenCodexChatInVsCode(target);
-        }
-        else if (vm.Kind == AgentKind.Claude && target is not null && WindowFocus.IsClaudeVsCodeExtensionSession(target))
-        {
-            // Same for the Claude Code extension: window first, then reveal the session's tab.
-            if (hwnd != IntPtr.Zero) WindowFocus.Activate(hwnd);
-            via = "claude-uri"; ok = WindowFocus.OpenClaudeSessionInVsCode(target);
-        }
-        else
-        {
-            ok = hwnd != IntPtr.Zero ? WindowFocus.Activate(hwnd)
-                : vm.Kind == AgentKind.Codex && WindowFocus.ReopenCodex();
-        }
-        Log.Write($"focus {vm.Name} session={target?.Project} hwnd={hwnd} via={via} ok={ok}");
+        var result = WindowFocus.Focus(vm.Kind, target);
+        Log.Write($"focus {vm.Name} session={target?.Project} {result}");
     }
 
     private void Start(Func<CancellationToken, Task> run) =>
@@ -178,10 +159,7 @@ public partial class App : Application
             catch (OperationCanceledException) { }
         });
 
-    private void ToggleWindow()
-    {
-        _window?.ToggleUserVisibility();
-    }
+    private void ToggleWindow() => _window?.ToggleUserVisibility();
 
     private void ExitApp()
     {
@@ -189,13 +167,7 @@ public partial class App : Application
         _window?.SavePosition();
         _tray?.Dispose();
         _tray = null;
-        Shutdown();
-    }
-
-    protected override void OnExit(ExitEventArgs e)
-    {
-        _tray?.Dispose();
-        _singleInstance?.Dispose();
-        base.OnExit(e);
+        ToastWindow.CloseAll();
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 }

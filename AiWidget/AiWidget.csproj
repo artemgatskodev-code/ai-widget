@@ -2,24 +2,29 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>AiWidget</AssemblyName>
     <RootNamespace>AiWidget</RootNamespace>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Bindings resolve by reflection (no x:DataType needed in the templates). -->
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- Small always-on widget: keep the GC lean (no background GC thread, give memory back eagerly). -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- WinForms is only used for the tray icon; keep its namespaces out of the global scope to avoid WPF clashes. -->
-    <Using Remove="System.Windows.Forms" />
-    <Using Remove="System.Drawing" />
     <Using Include="System.IO" />
+    <Compile Include="..\Shared\AppPaths.cs" Link="Platform\AppPaths.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Avalonia UI: MIT-licensed, runs on Windows and macOS. -->
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,10 +32,10 @@
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
   </ItemGroup>
 
-  <!-- After every successful Release build, rebuild the standalone package dist\AiWidget.zip (see ..\pack.ps1).
-       Skipped for Debug, IDE design-time builds and the package's own inner builds (AiwPack). -->
+  <!-- After every successful Release build on Windows, rebuild the standalone package dist\AiWidget.zip (see ..\pack.ps1).
+       Skipped for Debug, IDE design-time builds and the package's own inner builds (AiwPack). On macOS use ../pack.sh. -->
   <Target Name="PackStandalone" AfterTargets="Build"
-          Condition="'$(Configuration)' == 'Release' and '$(AiwPack)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(Configuration)' == 'Release' and '$(AiwPack)' != 'true' and '$(DesignTimeBuild)' != 'true' and $([MSBuild]::IsOSPlatform('Windows'))">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\pack.ps1&quot;" />
   </Target>
 
