@@ -31,7 +31,7 @@ static class Installer
 
     public static int Run(bool install)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = AiWidget.AppPaths.Home;
         Merge(Path.Combine(home, ".claude", "settings.json"), "claude", ClaudeHooks, install, createIfMissing: true);
 
         var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } ch ? ch : Path.Combine(home, ".codex");

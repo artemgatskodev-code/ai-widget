@@ -1,12 +1,14 @@
 ﻿// aiw-hook: tiny helper invoked by Claude Code hooks.
 // Usage: aiw-hook claude <working|waiting|done|end>   (hook JSON on stdin)
-// Writes %LOCALAPPDATA%\AiWidget\claude\<session_id>.json for the widget to pick up.
+// Writes <data dir>/claude/<session_id>.json for the widget to pick up
+// (%LOCALAPPDATA%\AiWidget on Windows, ~/Library/Application Support/AiWidget on macOS).
 // Must never break or slow down Claude Code: every error is swallowed, exit code is always 0.
 //
 // Setup:  aiw-hook install    adds this exe's hooks to ~/.claude/settings.json (keeps all others)
 //         aiw-hook uninstall  removes them again
 
 using System.Text.Json;
+using AiWidget;
 
 if (args.Length >= 1 && args[0] is "install" or "uninstall")
     return Installer.Run(args[0] == "install");
@@ -66,7 +68,7 @@ static void Run(string[] args)
         }
     }
 
-    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiWidget", agent);
+    var dir = AppPaths.AgentDir(agent);
     Directory.CreateDirectory(dir);
     var safeId = string.Concat(sessionId.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_'));
     var path = Path.Combine(dir, safeId + ".json");

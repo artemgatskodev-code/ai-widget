@@ -8,11 +8,15 @@
     <AssemblyName>aiw-hook</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
-    <!-- NativeAOT would start faster but needs the VS C++ linker; ReadyToRun keeps startup low without it. -->
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- NativeAOT would start faster but needs a platform linker; ReadyToRun keeps startup low without it.
+         The runtime identifier (win-x64, osx-arm64, osx-x64) is passed by the pack scripts: dotnet publish -r <rid>. -->
     <SelfContained>false</SelfContained>
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppPaths.cs" Link="AppPaths.cs" />
+  </ItemGroup>
 
 </Project>
