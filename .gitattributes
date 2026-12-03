@@ -1,0 +1,3 @@
+# Shell scripts and plists run on macOS: keep them LF everywhere, also in Windows checkouts and zips built there.
+*.sh     text eol=lf
+*.plist  text eol=lf
