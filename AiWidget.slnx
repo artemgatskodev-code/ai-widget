@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AiWidget.Hook/AiWidget.Hook.csproj" />
+  <Project Path="AiWidget/AiWidget.csproj" />
+</Solution>
