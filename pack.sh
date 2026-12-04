@@ -16,7 +16,22 @@ case "$ARCH" in
     *) echo "Unknown architecture '$ARCH' (use arm64 or x64)" >&2; exit 1 ;;
 esac
 
-VERSION="1.0"
+# Version: $AIW_VERSION (CI sets it from the release tag), else the v* tag on the checked-out commit,
+# else the dev version from Directory.Build.props. A leading "v" is dropped: v1.2.3 -> 1.2.3.
+VERSION="${AIW_VERSION:-$(git -C "$ROOT" describe --tags --exact-match --match 'v*' 2>/dev/null || true)}"
+VERSION="${VERSION#v}"
+version_args=()
+if [ -n "$VERSION" ]; then
+    if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.-]+)?$ ]]; then
+        echo "Bad version '$VERSION' (expected e.g. 1.2.3 or 1.2.3-beta)" >&2
+        exit 1
+    fi
+    version_args=(-p:Version="$VERSION")
+fi
+# macOS bundle versions are numbers only: 1.2.3-beta -> 1.2.3.
+BUNDLE_VERSION="${VERSION%%-*}"
+BUNDLE_VERSION="${BUNDLE_VERSION:-0.0.0}"
+
 DIST="$ROOT/dist"
 STAGE="$DIST/AiWidget"
 APP="$STAGE/AiWidget.app"
@@ -29,7 +44,7 @@ rm -rf "$STAGE"
 mkdir -p "$BIN" "$APP/Contents/Resources"
 
 # AiwPack=true keeps these inner builds from running the Windows pack step.
-common=(-c Release -r "$RID" --self-contained true --artifacts-path "$BUILD" -p:AiwPack=true --nologo -v q)
+common=(-c Release -r "$RID" --self-contained true --artifacts-path "$BUILD" -p:AiwPack=true --nologo -v q ${version_args[@]+"${version_args[@]}"})
 echo "Publishing widget ($RID)..."
 dotnet publish "$ROOT/AiWidget/AiWidget.csproj" "${common[@]}" -o "$BIN"
 
@@ -55,7 +70,7 @@ fi
 cp -R "$HOOK_OUT/." "$BIN/"
 
 rm -f "$BIN"/*.pdb
-sed "s/__VERSION__/$VERSION/g" "$ROOT/macos/Info.plist" > "$APP/Contents/Info.plist"
+sed "s/__VERSION__/$BUNDLE_VERSION/g" "$ROOT/macos/Info.plist" > "$APP/Contents/Info.plist"
 chmod +x "$BIN/AiWidget" "$BIN/aiw-hook"
 
 # Apple Silicon only runs signed code: an ad-hoc signature is enough for apps you build yourself.
@@ -80,4 +95,4 @@ else
 fi
 rm -rf "$STAGE"
 
-echo "Package: $ZIP ($(du -h "$ZIP" | cut -f1))"
+echo "Package: $ZIP ($(du -h "$ZIP" | cut -f1), ${VERSION:-dev build})"
