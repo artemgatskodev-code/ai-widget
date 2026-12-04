@@ -19,7 +19,8 @@ public sealed class Updater(Settings settings)
 {
     private const string DefaultRepo = "artemgatskodev-code/ai-widget";
     private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6);
+    /// <summary>One request to the GitHub API each time (the unauthenticated limit is 60 an hour per IP).</summary>
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(30);
     /// <summary>Starts of the same version that may fail before it is given up on.</summary>
     private const int MaxAttempts = 2;
 
