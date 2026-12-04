@@ -30,7 +30,9 @@ public sealed record SessionInfo(
     string? Message,
     string? Origin = null,
     string? Model = null,
-    ToolKind Tool = ToolKind.None)
+    ToolKind Tool = ToolKind.None,
+    CommandKind Command = CommandKind.Other,
+    long ContextTokens = 0)
 {
     public bool IsActive => Status != AgentStatus.Idle;
 }
@@ -52,10 +54,33 @@ public enum ToolKind
     Agent,
 }
 
-/// <summary>What a session is doing: the tool, and how many sub-agents it is running (for <see cref="ToolKind.Agent"/>).</summary>
-public readonly record struct ToolState(ToolKind Kind, int Helpers = 0)
+/// <summary>What a shell command is about, as far as the mascot cares.</summary>
+public enum CommandKind
+{
+    Other,
+    /// <summary>Running tests: a flask in the paw.</summary>
+    Test,
+    /// <summary>git commit: plants a flag.</summary>
+    Commit,
+    /// <summary>git push: launches a rocket.</summary>
+    Push,
+    /// <summary>rm -rf, force push, DROP TABLE…: covers its eyes.</summary>
+    Danger,
+}
+
+/// <summary>
+/// What a session is doing: the tool, how many sub-agents it is running (for <see cref="ToolKind.Agent"/>),
+/// and what the shell command is about.
+/// </summary>
+public readonly record struct ToolState(ToolKind Kind, int Helpers = 0, CommandKind Command = CommandKind.Other)
 {
     public static readonly ToolState None = new(ToolKind.None);
+}
+
+/// <summary>A session's current tool and how full its context is (tokens of the latest request).</summary>
+public readonly record struct SessionActivity(ToolState Tool, long ContextTokens)
+{
+    public static readonly SessionActivity None = new(ToolState.None, 0);
 }
 
 /// <summary>Token totals (today's, or a session's running total).</summary>

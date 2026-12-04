@@ -65,8 +65,11 @@ public partial class MainWindow
         {
             // Window-relative positions move with the window: work in screen coordinates instead.
             var pointer = this.PointToScreen(e.GetPosition(this));
-            Position = new PixelPoint(_dragStartWindow.X + pointer.X - _dragStartPointer.X,
-                                      _dragStartWindow.Y + pointer.Y - _dragStartPointer.Y);
+            var to = new PixelPoint(_dragStartWindow.X + pointer.X - _dragStartPointer.X,
+                                    _dragStartWindow.Y + pointer.Y - _dragStartPointer.Y);
+            var dx = (to.X - Position.X) / RenderScaling;
+            Position = to;
+            CarryMove(dx);
             return;
         }
 
@@ -82,6 +85,7 @@ public partial class MainWindow
         Card.IsOpen = false;
         _dragging = true;
         e.Pointer.Capture(Plate);
+        StartCarry();
     }
 
     private void Plate_PointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -130,6 +134,7 @@ public partial class MainWindow
         _leftDown = false;
         UpdateAnchor();
         SavePosition();
+        EndCarry();
     }
 
     private void StartPetting()

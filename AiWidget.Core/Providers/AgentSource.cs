@@ -20,8 +20,14 @@ public abstract class AgentSource
     /// <summary>A tool call failed in this session (session id). Only for new activity, not history.</summary>
     public event Action<string>? ToolFailed;
 
-    /// <summary>Current tool per session id, for agents whose sessions don't carry it (<see cref="SessionInfo.Tool"/>).</summary>
-    public event Action<IReadOnlyDictionary<string, ToolState>>? ToolsChanged;
+    /// <summary>
+    /// Current tool and context size per session id, for agents whose sessions don't carry them
+    /// (<see cref="SessionInfo.Tool"/>, <see cref="SessionInfo.ContextTokens"/>).
+    /// </summary>
+    public event Action<IReadOnlyDictionary<string, SessionActivity>>? ActivityChanged;
+
+    /// <summary>A session just started a command worth a scene (commit, push). Only for new activity, not history.</summary>
+    public event Action<string, CommandKind>? CommandStarted;
 
     /// <summary>Model per session id, for agents whose sessions don't carry it (<see cref="SessionInfo.Model"/>).</summary>
     public event Action<IReadOnlyDictionary<string, string>>? ModelsChanged;
@@ -41,7 +47,8 @@ public abstract class AgentSource
     protected void OnCompleted(SessionInfo session, TimeSpan? duration) => Completed?.Invoke(session, duration);
     protected void OnWaitingStarted(SessionInfo session) => WaitingStarted?.Invoke(session);
     protected void OnToolFailed(string sessionId) => ToolFailed?.Invoke(sessionId);
-    protected void OnToolsChanged(IReadOnlyDictionary<string, ToolState> tools) => ToolsChanged?.Invoke(tools);
+    protected void OnActivityChanged(IReadOnlyDictionary<string, SessionActivity> activity) => ActivityChanged?.Invoke(activity);
+    protected void OnCommandStarted(string sessionId, CommandKind kind) => CommandStarted?.Invoke(sessionId, kind);
     protected void OnModelsChanged(IReadOnlyDictionary<string, string> models) => ModelsChanged?.Invoke(models);
     protected void OnLimitsUpdated(LimitsSnapshot limits) => LimitsUpdated?.Invoke(limits);
     protected void OnTokensUpdated(TokenUsage tokens) => TokensUpdated?.Invoke(tokens);

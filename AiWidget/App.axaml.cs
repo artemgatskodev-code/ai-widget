@@ -60,7 +60,8 @@ public partial class App : Application
         static void Ui(Action action) => Dispatcher.UIThread.Post(action);
 
         source.SessionsChanged += s => Ui(() => agent.ApplySessions(s));
-        source.ToolsChanged += t => Ui(() => agent.ApplyTools(t));
+        source.ActivityChanged += a => Ui(() => agent.ApplyActivity(a));
+        source.CommandStarted += (id, kind) => Ui(() => agent.NotifyCommand(id, kind));
         source.ModelsChanged += m => Ui(() => agent.ApplyModels(m));
         source.ToolFailed += id => Ui(() => agent.NotifyToolFailed(id));
         source.TokensUpdated += t => Ui(() => agent.ApplyTokens(t));
