@@ -76,6 +76,7 @@ public partial class MainWindow : Window
             (SeasonalItem, s => s.SeasonalDecor, (s, v) => s.SeasonalDecor = v),
             (FullscreenItem, s => s.HideInFullscreen, (s, v) => s.HideInFullscreen = v),
             (CaptureItem, s => s.ExcludeFromCapture, (s, v) => s.ExcludeFromCapture = v),
+            (AutoUpdateItem, s => s.AutoUpdate, (s, v) => s.AutoUpdate = v),
         ];
         AutostartItem.Header = Autostart.MenuText;
         AutostartItem.IsVisible = Autostart.IsSupported;
@@ -183,6 +184,18 @@ public partial class MainWindow : Window
         try { Autostart.Enabled = !Autostart.Enabled; }
         catch (Exception ex) { Log.Error("autostart", ex); }
     }
+
+    private Action? _restartToUpdate;
+
+    /// <summary>A downloaded update: show "Restart to update" at the top of the menu.</summary>
+    public void OfferUpdate(string version, Action restart)
+    {
+        _restartToUpdate = restart;
+        RestartUpdateItem.Header = $"Restart to update to {version}";
+        RestartUpdateItem.IsVisible = RestartUpdateSeparator.IsVisible = true;
+    }
+
+    private void RestartUpdate_Click(object? sender, RoutedEventArgs e) => _restartToUpdate?.Invoke();
 
     private void Refresh_Click(object? sender, RoutedEventArgs e) => _refreshLimits();
 

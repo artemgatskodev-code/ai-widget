@@ -31,6 +31,18 @@ public sealed class TrayService : IDisposable
         TrayIcon.SetIcons(app, [_icon]);
     }
 
+    /// <summary>A downloaded update: "Restart to update to X" at the top of the menu (once).</summary>
+    public void OfferUpdate(string version, Action restart)
+    {
+        if (_icon.Menu is not { } menu || _updateItem is not null) return;
+        _updateItem = new NativeMenuItem($"Restart to update to {version}");
+        _updateItem.Click += (_, _) => restart();
+        menu.Items.Insert(0, _updateItem);
+        menu.Items.Insert(1, new NativeMenuItemSeparator());
+    }
+
+    private NativeMenuItem? _updateItem;
+
     public void Dispose()
     {
         _icon.IsVisible = false;

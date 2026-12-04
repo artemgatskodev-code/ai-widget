@@ -14,13 +14,15 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   AIW_REQUIRE_AOT: '1'
+  # Release builds take their version from the tag (v1.2.3 -> 1.2.3); every other build is a dev build.
+  AIW_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -32,7 +34,7 @@ jobs:
         shell: powershell
         run: .\pack.ps1
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AiWidget-windows-x64
           path: dist/AiWidget.zip
@@ -45,15 +47,15 @@ jobs:
       matrix:
         arch: [arm64, x64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Pack
         run: ./pack.sh ${{ matrix.arch }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AiWidget-macos-${{ matrix.arch }}
           path: dist/AiWidget-macos-${{ matrix.arch }}.zip
@@ -66,7 +68,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

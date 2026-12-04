@@ -40,6 +40,9 @@ public sealed class Settings
     /// <summary>Seasonal decorations on the mascots (Santa hat, lights, snow in December).</summary>
     public bool SeasonalDecor { get; set; } = true;
 
+    /// <summary>Download new releases by themselves and install them on restart.</summary>
+    public bool AutoUpdate { get; set; } = true;
+
     public static Settings Load()
     {
         try

@@ -11,12 +11,25 @@ $zip   = Join-Path $dist 'AiWidget.zip'
 # Separate bin/obj so the package build never touches the normal (framework-dependent) build outputs.
 $build = Join-Path $dist '.build'
 
+# Version: $env:AIW_VERSION (CI sets it from the release tag), else the v* tag on the checked-out commit,
+# else the dev version from Directory.Build.props. A leading "v" is dropped: v1.2.3 -> 1.2.3.
+$version = $env:AIW_VERSION
+if (-not $version) {
+    try { $version = & git -C $root describe --tags --exact-match --match 'v*' 2>$null } catch { $version = $null }
+}
+$versionArgs = @()
+if ($version) {
+    $version = $version.Trim() -replace '^v', ''
+    if ($version -notmatch '^\d+(\.\d+){1,3}(-[0-9A-Za-z.-]+)?$') { throw "Bad version '$version' (expected e.g. 1.2.3 or 1.2.3-beta)" }
+    $versionArgs = @("-p:Version=$version")
+}
+
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $app | Out-Null
 
 # AiwPack=true keeps these inner builds from packing again.
 $common = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
-            '--artifacts-path', $build, '-p:AiwPack=true', '--nologo', '-v', 'q')
+            '--artifacts-path', $build, '-p:AiwPack=true', '--nologo', '-v', 'q') + $versionArgs
 dotnet publish "$root\AiWidget\AiWidget.csproj" @common -o $app
 if ($LASTEXITCODE -ne 0) { throw 'Widget publish failed' }
 
@@ -53,4 +66,5 @@ Move-Item $tmp $zip -Force
 Remove-Item $stage -Recurse -Force
 
 $mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
-Write-Host "Package: $zip ($mb MB)"
+$shown = if ($version) { $version } else { 'dev build' }
+Write-Host "Package: $zip ($mb MB, $shown)"

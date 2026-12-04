@@ -5,5 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TieredPGO>true</TieredPGO>
+    <!-- Plain builds are dev builds. The pack scripts pass the release version from the git tag (v1.2.3 -> 1.2.3). -->
+    <Version>0.0.0-dev</Version>
   </PropertyGroup>
 </Project>
