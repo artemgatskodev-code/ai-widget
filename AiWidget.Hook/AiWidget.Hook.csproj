@@ -6,14 +6,21 @@
     <RootNamespace>AiWidget.Hook</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
-    <!-- NativeAOT would start faster but needs a platform linker; ReadyToRun keeps startup low without it.
-         The runtime identifier (win-x64, osx-arm64, osx-x64) is passed by the pack scripts: dotnet publish -r <rid>. -->
+    <!-- Plain builds (dotnet build / run) stay framework-dependent. -->
     <SelfContained>false</SelfContained>
-    <PublishReadyToRun>true</PublishReadyToRun>
+
+    <!-- The hook runs on every Claude Code tool call and the agent waits for it, so startup time is what counts.
+         Published as a Native AOT executable: no runtime to start, ~10x faster than JIT/ReadyToRun.
+         This needs a platform linker (Windows: Visual Studio C++ build tools; macOS: Xcode command line tools)
+         and builds only for the OS it runs on. Without one, publish with -p:PublishAot=false to get ReadyToRun
+         instead; the pack scripts do that by themselves. The runtime identifier (win-x64, osx-arm64, osx-x64)
+         is passed by the pack scripts: dotnet publish -r <rid>. -->
+    <PublishAot>true</PublishAot>
+    <PublishReadyToRun Condition="'$(PublishAot)' != 'true'">true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Linked rather than referenced: the hook runs on every Claude Code event and stays a single small assembly. -->
+    <!-- Linked rather than referenced: the hook stays a single small assembly. -->
     <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
   </ItemGroup>
 

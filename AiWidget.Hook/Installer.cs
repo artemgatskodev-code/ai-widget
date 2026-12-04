@@ -100,7 +100,7 @@ internal static class Installer
                     ["command"] = $"\"{exe}\" {agent} {state}",
                     ["timeout"] = 5,
                 });
-                groups.Add(group);
+                groups.Add((JsonNode)group); // the non-generic overload: no reflection, safe for Native AOT
             }
         }
 

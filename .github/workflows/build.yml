@@ -1,0 +1,79 @@
+# Builds the standalone packages on every push and pull request; a "v*" tag also publishes them as a GitHub release.
+# GitHub's runners already have what Native AOT needs: Windows images include Visual Studio with the C++ tools,
+# macOS images include Xcode. AIW_REQUIRE_AOT=1 makes the pack scripts fail rather than fall back to a slower hook.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  AIW_REQUIRE_AOT: '1'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # The tests use Windows-style paths, so they run here.
+      - name: Test
+        run: dotnet test AiWidget.Tests/AiWidget.Tests.csproj -c Release
+
+      - name: Pack
+        shell: powershell
+        run: .\pack.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AiWidget-windows-x64
+          path: dist/AiWidget.zip
+          if-no-files-found: error
+
+  macos:
+    # Apple Silicon runner; Native AOT also cross-compiles the Intel (x64) build here.
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Pack
+        run: ./pack.sh ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AiWidget-macos-${{ matrix.arch }}
+          path: dist/AiWidget-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv dist/AiWidget.zip dist/AiWidget-windows-x64.zip
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
