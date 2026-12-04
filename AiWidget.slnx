@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="AiWidget.Core/AiWidget.Core.csproj" />
   <Project Path="AiWidget.Hook/AiWidget.Hook.csproj" />
   <Project Path="AiWidget/AiWidget.csproj" />
+  <Project Path="AiWidget.Tests/AiWidget.Tests.csproj" />
 </Solution>

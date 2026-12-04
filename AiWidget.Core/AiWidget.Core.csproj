@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything that does not need a UI: models, formatting, and the providers that read Claude Code / Codex state. -->
+  <PropertyGroup>
+    <RootNamespace>AiWidget.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Also compiled into aiw-hook, so the hook and the widget always agree on paths and the status file format. -->
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <InternalsVisibleTo Include="AiWidget.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,43 +1,45 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AiWidget.Core;
+
+namespace AiWidget.Hook;
 
 /// <summary>
 /// Adds/removes aiw-hook entries in ~/.claude/settings.json and ~/.codex/hooks.json
 /// without touching other hooks. Both files use the same shape: { "hooks": { Event: [ { matcher?, hooks: [ {type, command, timeout} ] } ] } }.
 /// </summary>
-static class Installer
+internal static class Installer
 {
     private const string Marker = "aiw-hook";
 
     // event -> (matcher or null, state)
     private static readonly (string Event, string? Matcher, string State)[] ClaudeHooks =
     [
-        ("UserPromptSubmit", null, "working"),
-        ("PreToolUse", "*", "working"),
-        ("PostToolUse", "*", "working"),
-        ("Notification", null, "waiting"),
-        ("Stop", null, "done"),
-        ("SessionEnd", null, "end"),
+        ("UserPromptSubmit", null, HookState.Working),
+        ("PreToolUse", "*", HookState.Working),
+        ("PostToolUse", "*", HookState.Working),
+        ("Notification", null, HookState.Waiting),
+        ("Stop", null, HookState.Done),
+        ("SessionEnd", null, HookState.End),
     ];
 
     // Codex: status comes from its rollout logs; hooks only add "waiting for approval" (which the logs don't have).
     // Codex matchers are regexes, so no matcher = every tool. A hook that prints nothing leaves the approval prompt as is.
     private static readonly (string Event, string? Matcher, string State)[] CodexHooks =
     [
-        ("PermissionRequest", null, "waiting"),
-        ("PostToolUse", null, "working"),
-        ("Stop", null, "done"),
+        ("PermissionRequest", null, HookState.Waiting),
+        ("PostToolUse", null, HookState.Working),
+        ("Stop", null, HookState.Done),
     ];
 
     public static int Run(bool install)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Merge(Path.Combine(home, ".claude", "settings.json"), "claude", ClaudeHooks, install, createIfMissing: true);
+        Merge(Path.Combine(AppPaths.ClaudeHome, "settings.json"), "claude", ClaudeHooks, install, createIfMissing: true);
 
-        var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } ch ? ch : Path.Combine(home, ".codex");
         // Only touch Codex if it is installed.
-        if (Directory.Exists(codexHome))
-            Merge(Path.Combine(codexHome, "hooks.json"), "codex", CodexHooks, install, createIfMissing: install);
+        if (Directory.Exists(AppPaths.CodexHome))
+            Merge(Path.Combine(AppPaths.CodexHome, "hooks.json"), "codex", CodexHooks, install, createIfMissing: install);
         return 0;
     }
 
@@ -98,7 +100,7 @@ static class Installer
                     ["command"] = $"\"{exe}\" {agent} {state}",
                     ["timeout"] = 5,
                 });
-                groups.Add(group);
+                groups.Add((JsonNode)group); // the non-generic overload: no reflection, safe for Native AOT
             }
         }
 
@@ -107,7 +109,7 @@ static class Installer
         var json = root.ToJsonString(new JsonSerializerOptions
         {
             WriteIndented = true,
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         });
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, json + Environment.NewLine);

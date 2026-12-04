@@ -26,7 +26,7 @@ if ($Uninstall) {
 Write-Host 'Publishing...'
 dotnet publish "$root\AiWidget\AiWidget.csproj" -c Release -o $target --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'Widget publish failed' }
-dotnet publish "$root\AiWidget.Hook\AiWidget.Hook.csproj" -c Release -o $target --nologo -v q
+dotnet publish "$root\AiWidget.Hook\AiWidget.Hook.csproj" -c Release -r win-x64 -o $target --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'Hook publish failed' }
 
 Write-Host 'Registering Claude Code hooks...'

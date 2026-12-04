@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>AI Widget</string>
+    <key>CFBundleDisplayName</key>
+    <string>AI Widget</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.aiwidget.widget</string>
+    <key>CFBundleExecutable</key>
+    <string>AiWidget</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__VERSION__</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <!-- A menu bar app: no Dock icon, no app menu. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Shown when macOS asks whether the widget may use System Events (to raise one window among several). -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AI Widget brings the terminal or editor window of an agent session to the front when you click it.</string>
+</dict>
+</plist>
