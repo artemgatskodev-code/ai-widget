@@ -1,4 +1,5 @@
 using AiWidget.Platform;
+using AiWidget.Services;
 using Avalonia;
 using Avalonia.Controls;
 
@@ -12,6 +13,9 @@ internal static class Program
         if (!SingleInstance.TryAcquire()) return 0;
         try
         {
+            // An update the previous run downloaded: its installer replaces the files and starts the widget again.
+            if (Updater.TryApplyPendingAtStartup()) return 0;
+
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
         }
         catch (Exception ex)

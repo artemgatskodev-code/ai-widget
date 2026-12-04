@@ -2,12 +2,14 @@
 using AiWidget.Core.Providers;
 using AiWidget.Core.Providers.Claude;
 using AiWidget.Core.Providers.Codex;
+using AiWidget.Core.Updates;
 using AiWidget.Services;
 using AiWidget.ViewModels;
 using AiWidget.Views;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace AiWidget;
@@ -41,6 +43,10 @@ public partial class App : Application
 
         _window = new MainWindow(settings, agents, refreshLimits: RefreshLimits, exit: ExitApp);
         _tray = new TrayService(this, toggleWindow: () => _window.ToggleUserVisibility(), exit: ExitApp);
+
+        var updater = new Updater(settings);
+        updater.UpdateReady += version => Dispatcher.UIThread.Post(() => OfferUpdate(settings, updater, version));
+        updater.Start(_cts.Token);
 
         foreach (var source in _sources) Start(source);
         StartClock(agents, notifier);
@@ -111,6 +117,23 @@ public partial class App : Application
             GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
             GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }, TimeSpan.FromSeconds(30));
+
+    /// <summary>A new version is downloaded: offer the restart (toast and both menus); otherwise it goes in at the next start.</summary>
+    private void OfferUpdate(Settings settings, Updater updater, ReleaseVersion version)
+    {
+        void Restart()
+        {
+            if (updater.Apply()) ExitApp();
+        }
+
+        _window?.OfferUpdate(version.ToString(), Restart);
+        _tray?.OfferUpdate(version.ToString(), Restart);
+        if (settings.ToastEnabled)
+            ToastWindow.Show($"AI Widget {version} is ready", "Click to restart and update", UpdateAccent,
+                settings.ExcludeFromCapture, Restart);
+    }
+
+    private static readonly IBrush UpdateAccent = new SolidColorBrush(Color.FromRgb(232, 135, 91));
 
     private void RefreshLimits()
     {

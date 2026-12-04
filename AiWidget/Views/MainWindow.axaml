@@ -288,6 +288,8 @@
                 BorderBrush="#33FFFFFF" BorderThickness="1" Padding="3">
             <Border.ContextMenu>
                 <ContextMenu x:Name="Menu">
+                    <MenuItem x:Name="RestartUpdateItem" IsVisible="False" FontWeight="SemiBold" Click="RestartUpdate_Click" />
+                    <Separator x:Name="RestartUpdateSeparator" IsVisible="False" />
                     <MenuItem x:Name="ToastItem" Header="Notifications" ToggleType="CheckBox" Click="Option_Click" />
                     <MenuItem x:Name="QuietItem" Header="Stay quiet when the agent's window is active" ToggleType="CheckBox" Click="Option_Click" />
                     <MenuItem x:Name="LimitWarnItem" Header="Warn about limits (20% / 5%)" ToggleType="CheckBox" Click="Option_Click" />
@@ -297,6 +299,7 @@
                     <MenuItem x:Name="FullscreenItem" Header="Hide during full-screen apps" ToggleType="CheckBox" Click="Option_Click" />
                     <MenuItem x:Name="CaptureItem" Header="Hide from screen sharing and recording" ToggleType="CheckBox" Click="Option_Click" />
                     <MenuItem x:Name="AutostartItem" Header="Start with Windows" ToggleType="CheckBox" Click="AutostartItem_Click" />
+                    <MenuItem x:Name="AutoUpdateItem" Header="Update automatically" ToggleType="CheckBox" Click="Option_Click" />
                     <Separator />
                     <MenuItem Header="Refresh limits" Click="Refresh_Click" />
                     <MenuItem x:Name="HideItem" Header="Hide (restore from tray)" Click="Hide_Click" />
