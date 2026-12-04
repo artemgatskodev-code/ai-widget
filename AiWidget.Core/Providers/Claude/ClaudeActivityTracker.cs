@@ -25,15 +25,19 @@ internal sealed class ClaudeActivityTracker : PollingLoop
     private readonly JsonlTailer _tailer = new(maxInitialRead: 256 * 1024);
     private readonly Dictionary<string, string> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ToolState> _tools = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> _context = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _lastMessage = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, ToolState> _published = new();
+    private Dictionary<string, SessionActivity> _published = new();
     private volatile string[] _active = [];
 
-    /// <summary>Current tool per active session id.</summary>
-    public event Action<IReadOnlyDictionary<string, ToolState>>? Changed;
+    /// <summary>Current tool and context size per active session id.</summary>
+    public event Action<IReadOnlyDictionary<string, SessionActivity>>? Changed;
 
     /// <summary>A tool call failed in this session (only for new lines, not history).</summary>
     public event Action<string>? ToolFailed;
+
+    /// <summary>A commit or push started in this session (only for new lines, not history).</summary>
+    public event Action<string, CommandKind>? CommandStarted;
 
     protected override TimeSpan Interval => TimeSpan.FromSeconds(1);
 
@@ -57,14 +61,18 @@ internal sealed class ClaudeActivityTracker : PollingLoop
 
         var keep = new HashSet<string>(active, StringComparer.OrdinalIgnoreCase);
         RemoveExcept(_tools, keep);
+        RemoveExcept(_context, keep);
         RemoveExcept(_paths, keep);
         RemoveExcept(_lastMessage, keep);
         // Forgetting the offset means a session that becomes active again is re-read from its recent tail.
         _tailer.Forget(paths);
 
-        if (_tools.Count != _published.Count || _tools.Any(kv => !_published.TryGetValue(kv.Key, out var v) || v != kv.Value))
+        var now = new Dictionary<string, SessionActivity>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in _tools.Keys.Union(_context.Keys, StringComparer.OrdinalIgnoreCase))
+            now[id] = new SessionActivity(_tools.GetValueOrDefault(id, ToolState.None), _context.GetValueOrDefault(id));
+        if (now.Count != _published.Count || now.Any(kv => !_published.TryGetValue(kv.Key, out var v) || v != kv.Value))
         {
-            _published = new Dictionary<string, ToolState>(_tools, StringComparer.OrdinalIgnoreCase);
+            _published = now;
             Changed?.Invoke(_published);
         }
     }
@@ -104,16 +112,29 @@ internal sealed class ClaudeActivityTracker : PollingLoop
         {
             var reader = new Utf8JsonReader(line);
             using var doc = JsonDocument.ParseValue(ref reader);
-            if (!doc.RootElement.TryGetObject("message", out var msg) || !msg.TryGetArray("content", out var content)) return;
+            if (!doc.RootElement.TryGetObject("message", out var msg)) return;
+
+            // How full the context is: everything the request sent in.
+            if (msg.TryGetObject("usage", out var u))
+            {
+                var context = u.Long("input_tokens") + u.Long("cache_read_input_tokens") + u.Long("cache_creation_input_tokens");
+                if (context > 0) _context[sessionId] = context;
+            }
+            if (!msg.TryGetArray("content", out var content)) return;
 
             // The latest step wins: a tool call shows its prop, plain text or thinking puts the paws back on the keyboard.
             var tool = ToolKind.None;
+            var command = CommandKind.Other;
             var agents = 0;
             foreach (var block in content.EnumerateArray())
             {
                 if (block.Str("type") != "tool_use") continue;
                 tool = ToolClassifier.FromClaude(block.Str("name"));
+                command = tool == ToolKind.Shell && block.TryGetObject("input", out var input)
+                    ? ToolClassifier.CommandOf(input.Str("command"))
+                    : CommandKind.Other;
                 if (tool == ToolKind.Agent) agents++;
+                if (!initial && command is CommandKind.Commit or CommandKind.Push) CommandStarted?.Invoke(sessionId, command);
             }
 
             // Each content block of one response is logged as its own line with the same message id:
@@ -124,7 +145,7 @@ internal sealed class ClaudeActivityTracker : PollingLoop
             if (tool == ToolKind.Agent && sameMessage && _tools.TryGetValue(sessionId, out var prev) && prev.Kind == ToolKind.Agent)
                 agents += prev.Helpers;
 
-            _tools[sessionId] = new ToolState(tool, tool == ToolKind.Agent ? agents : 0);
+            _tools[sessionId] = new ToolState(tool, tool == ToolKind.Agent ? agents : 0, command);
         }
         catch (JsonException)
         {

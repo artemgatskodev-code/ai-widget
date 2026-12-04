@@ -22,7 +22,8 @@ public sealed class ClaudeSource : AgentSource, IDisposable
         };
         _status.Completed += OnCompleted;
         _status.WaitingStarted += OnWaitingStarted;
-        _activity.Changed += OnToolsChanged;
+        _activity.Changed += OnActivityChanged;
+        _activity.CommandStarted += OnCommandStarted;
         _activity.ToolFailed += OnToolFailed;
         _stats.TokensUpdated += OnTokensUpdated;
         _stats.ModelsUpdated += OnModelsChanged;

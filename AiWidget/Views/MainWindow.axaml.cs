@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly Action _refreshLimits;
     private readonly Action _exit;
     private readonly DispatcherTimer _hoverTimer;
+    private readonly DispatcherTimer _anticTimer;
     private readonly (MenuItem Item, Func<Settings, bool> Get, Action<Settings, bool> Set)[] _options;
     private bool _dimmed;
 
@@ -64,6 +65,7 @@ public partial class MainWindow : Window
         Plate.PointerEntered += Plate_PointerEntered;
         Plate.PointerExited += (_, _) => UpdateDim();
         _holdTimer = InitGestures();
+        _anticTimer = InitAntics();
         _fullscreenTimer = InitAutoHide();
 
         _options =

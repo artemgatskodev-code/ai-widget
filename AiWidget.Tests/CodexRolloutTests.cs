@@ -13,11 +13,13 @@ public class CodexRolloutTests
     {
         public readonly List<(SessionInfo Session, TimeSpan? Duration)> Completed = new();
         public readonly List<string> Failed = new();
+        public readonly List<CommandKind> Commands = new();
         public readonly List<LimitsSnapshot> Limits = new();
         public TokenUsage Tokens = TokenUsage.Zero;
 
         public void TurnCompleted(SessionInfo session, TimeSpan? duration) => Completed.Add((session, duration));
         public void ToolFailed(string rolloutPath) => Failed.Add(rolloutPath);
+        public void CommandStarted(string rolloutPath, CommandKind kind) => Commands.Add(kind);
         public void RateLimits(LimitsSnapshot limits, DateTimeOffset ts) => Limits.Add(limits);
         public void TokensUsed(TokenUsage delta, DateTimeOffset ts) => Tokens += delta;
     }
@@ -170,5 +172,41 @@ public class CodexRolloutTests
         Assert.Equal(33.0, windows[0].UsedPercent);
         Assert.NotNull(windows[0].ResetsAt);
         Assert.Null(windows[1].ResetsAt);
+    }
+
+    [Fact]
+    public void CommandsAndContextAreTracked()
+    {
+        var rollout = NewRollout();
+        var events = new Events();
+        Feed(rollout, events, initial: true,
+            Event("""{"type":"task_started"}"""),
+            Item("""{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"git commit -m old\"}"}"""));
+        Assert.Empty(events.Commands); // history
+
+        Feed(rollout, events, initial: false,
+            Item("""{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"git push\"}"}"""),
+            Event("""{"type":"token_count","info":{"total_token_usage":{"input_tokens":10},"last_token_usage":{"input_tokens":123456}}}"""));
+        Assert.Equal([CommandKind.Push], events.Commands);
+        var session = rollout.ToSession(DateTime.UtcNow, null);
+        Assert.Equal(CommandKind.Push, session.Command);
+        Assert.Equal(123456, session.ContextTokens);
+
+        Feed(rollout, events, initial: false,
+            Item("""{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"npm test\"}"}"""));
+        Assert.Equal(CommandKind.Test, rollout.ToSession(DateTime.UtcNow, null).Command);
+
+        Feed(rollout, events, initial: false, Event("""{"type":"task_complete"}"""));
+        Assert.Equal(CommandKind.Other, rollout.ToSession(DateTime.UtcNow, null).Command);
+    }
+
+    [Fact]
+    public void ADangerousCommandAwaitingApprovalComesFromTheHookMessage()
+    {
+        var rollout = NewRollout();
+        var events = new Events();
+        Feed(rollout, events, initial: false, Event("""{"type":"task_started"}"""));
+        var hook = new SessionStatusFile(HookState.Waiting, "", "Bash: rm -rf build", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 0, []);
+        Assert.Equal(CommandKind.Danger, rollout.ToSession(DateTime.UtcNow, hook).Command);
     }
 }

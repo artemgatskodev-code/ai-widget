@@ -47,3 +47,47 @@ public class ToolClassifierTests
     [InlineData("all good", false)]
     public void IsFailedCodexOutput(string line, bool expected) => Assert.Equal(expected, ToolClassifier.IsFailedCodexOutput(line));
 }
+
+public class CommandClassifierTests
+{
+    [Theory]
+    [InlineData("rm -rf build", CommandKind.Danger)]
+    [InlineData("rm -fr /tmp/x", CommandKind.Danger)]
+    [InlineData("rm -r -f node_modules", CommandKind.Danger)]
+    [InlineData("rm file.txt", CommandKind.Other)]
+    [InlineData("git push --force origin main", CommandKind.Danger)]
+    [InlineData("git push -f", CommandKind.Danger)]
+    [InlineData("git push --force-with-lease", CommandKind.Danger)]
+    [InlineData("git reset --hard HEAD~1", CommandKind.Danger)]
+    [InlineData("git clean -fdx", CommandKind.Danger)]
+    [InlineData("psql -c 'DROP TABLE users'", CommandKind.Danger)]
+    [InlineData("Remove-Item -Recurse -Force .\bin", CommandKind.Danger)]
+    [InlineData("rd /s /q build", CommandKind.Danger)]
+    [InlineData("git push origin feature", CommandKind.Push)]
+    [InlineData("git -C repo push", CommandKind.Push)]
+    [InlineData("git add -A && git commit -m \"x\" && git push", CommandKind.Push)]
+    [InlineData("git commit -m \"Fix\"", CommandKind.Commit)]
+    [InlineData("git -c user.name=x commit --amend", CommandKind.Commit)]
+    [InlineData("git log --grep push", CommandKind.Other)]
+    [InlineData("dotnet test", CommandKind.Test)]
+    [InlineData("npm run test -- --watch=false", CommandKind.Test)]
+    [InlineData("pnpm test", CommandKind.Test)]
+    [InlineData("cd src && pytest -q", CommandKind.Test)]
+    [InlineData("python -m pytest tests", CommandKind.Test)]
+    [InlineData("go test ./...", CommandKind.Test)]
+    [InlineData("cargo test", CommandKind.Test)]
+    [InlineData("./gradlew test", CommandKind.Test)]
+    [InlineData("npx vitest run", CommandKind.Test)]
+    [InlineData("dotnet build", CommandKind.Other)]
+    [InlineData("cat test.txt", CommandKind.Other)]
+    [InlineData(null, CommandKind.Other)]
+    public void CommandOf(string? command, CommandKind expected) => Assert.Equal(expected, ToolClassifier.CommandOf(command));
+
+    [Theory]
+    [InlineData("shell", """{"command":["bash","-lc","git commit -m x"]}""", CommandKind.Commit)]
+    [InlineData("exec_command", """{"cmd":"npm test"}""", CommandKind.Test)]
+    [InlineData("exec", "await tools.exec_command({cmd: 'rm -rf dist'})", CommandKind.Danger)]
+    [InlineData("apply_patch", null, CommandKind.Other)]
+    public void CommandOfCodex(string name, string? input, CommandKind expected) =>
+        Assert.Equal(expected, ToolClassifier.CommandOfCodex(name, input));
+}

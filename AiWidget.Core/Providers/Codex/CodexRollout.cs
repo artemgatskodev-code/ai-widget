@@ -16,6 +16,9 @@ internal interface ICodexRolloutEvents
     /// <summary>Rate limits as of <paramref name="ts"/>.</summary>
     void RateLimits(LimitsSnapshot limits, DateTimeOffset ts);
 
+    /// <summary>A commit or push started (not replayed history).</summary>
+    void CommandStarted(string rolloutPath, CommandKind kind);
+
     /// <summary>Tokens used by the request logged at <paramref name="ts"/>.</summary>
     void TokensUsed(TokenUsage delta, DateTimeOffset ts);
 }
@@ -57,6 +60,8 @@ internal sealed class CodexRollout(string path)
     private string? _origin;
     private string? _model;
     private ToolKind _tool;
+    private CommandKind _command;
+    private long _context;
     private TokenUsage? _lastTotal;
 
     public SessionInfo ToSession(DateTime nowUtc, SessionStatusFile? hook)
@@ -69,8 +74,13 @@ internal sealed class CodexRollout(string path)
         var working = _working && nowUtc - LastWriteUtc <= StaleAfter;
         var status = waiting ? AgentStatus.Waiting : working ? AgentStatus.Working : AgentStatus.Idle;
         var message = waiting && hook!.Message.Length > 0 ? hook.Message : null;
+        // The command waiting for approval may not be in the log yet: the hook's message names it.
+        var command = !working && !waiting ? CommandKind.Other
+            : _command != CommandKind.Other ? _command
+            : waiting ? ToolClassifier.CommandOf(message)
+            : CommandKind.Other;
         return new SessionInfo(Path, Fmt.ProjectName(_cwd), status, _started, new DateTimeOffset(LastWriteUtc, TimeSpan.Zero),
-            [], message, _origin, _model, status == AgentStatus.Working ? _tool : ToolKind.None);
+            [], message, _origin, _model, status == AgentStatus.Working ? _tool : ToolKind.None, command, _context);
     }
 
     /// <param name="initial">The line comes from the first read of the file (history), not from new activity.</param>
@@ -117,6 +127,7 @@ internal sealed class CodexRollout(string path)
                 var wasWorking = _working;
                 _working = false;
                 _tool = ToolKind.None;
+                _command = CommandKind.Other;
                 // Sub-agent turns carry a different root turn: don't notify for those.
                 var rootTurn = payload.Str("root_turn_id");
                 var turn = payload.Str("turn_id");
@@ -131,11 +142,16 @@ internal sealed class CodexRollout(string path)
             case "turn_aborted":
                 _working = false;
                 _tool = ToolKind.None;
+                _command = CommandKind.Other;
                 break;
 
             case "token_count":
                 if (payload.TryGetObject("rate_limits", out var rl) && ParseLimits(rl, ts) is { } limits)
                     events.RateLimits(limits, ts);
+                // How full the context is: what the latest request sent in.
+                if (payload.TryGetObject("info", out var last) && last.TryGetObject("last_token_usage", out var lu)
+                    && lu.Long("input_tokens") is > 0 and var context)
+                    _context = context;
                 if (payload.TryGetObject("info", out var info) && info.TryGetObject("total_token_usage", out var tu))
                     UpdateTokens(tu, ts, initial, events);
                 break;
@@ -165,16 +181,18 @@ internal sealed class CodexRollout(string path)
                 case "function_call" or "custom_tool_call" when p.Str("name") is "wait" or "write_stdin":
                     return true;
                 case "function_call":
-                    _tool = ToolClassifier.FromCodex(p.Str("name"), p.Str("arguments"));
+                    SetTool(p.Str("name"), p.Str("arguments"), initial, events);
                     return true;
                 case "custom_tool_call":
-                    _tool = ToolClassifier.FromCodex(p.Str("name"), p.Str("input"));
+                    SetTool(p.Str("name"), p.Str("input"), initial, events);
                     return true;
                 case "web_search_call":
                     _tool = ToolKind.Web;
+                    _command = CommandKind.Other;
                     return true;
                 case "message" when p.Str("role") == "assistant":
                     _tool = ToolKind.None;
+                    _command = CommandKind.Other;
                     return true;
             }
         }
@@ -183,6 +201,13 @@ internal sealed class CodexRollout(string path)
             // malformed line
         }
         return false;
+    }
+
+    private void SetTool(string? name, string? input, bool initial, ICodexRolloutEvents events)
+    {
+        _tool = ToolClassifier.FromCodex(name, input);
+        _command = ToolClassifier.CommandOfCodex(name, input);
+        if (!initial && _command is CommandKind.Commit or CommandKind.Push) events.CommandStarted(Path, _command);
     }
 
     /// <summary>total_token_usage is cumulative per session: report the growth since the previous value.</summary>

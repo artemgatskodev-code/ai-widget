@@ -141,6 +141,8 @@ public sealed class CodexSource : AgentSource
 
         public void ToolFailed(string rolloutPath) => source.OnToolFailed(rolloutPath);
 
+        public void CommandStarted(string rolloutPath, CommandKind kind) => source.OnCommandStarted(rolloutPath, kind);
+
         public void RateLimits(LimitsSnapshot limits, DateTimeOffset ts)
         {
             // Lines from several logs arrive out of order: keep the newest.

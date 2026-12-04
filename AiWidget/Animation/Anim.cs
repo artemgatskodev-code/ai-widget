@@ -116,6 +116,9 @@ public static class Ease
 
     public static double QuadIn(double p) => p * p;
 
+    /// <summary>Slow at both ends: a pendulum.</summary>
+    public static double SineInOut(double p) => (1 - Math.Cos(p * Math.PI)) / 2;
+
     /// <summary>Overshoots a little before settling (WPF BackEase, EaseOut).</summary>
     public static Func<double, double> BackOut(double amplitude) => p =>
     {

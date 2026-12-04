@@ -143,6 +143,7 @@ public sealed partial class AgentViewModel : ObservableObject
         var top = active.FirstOrDefault();
         Status = top?.Status ?? AgentStatus.Idle;
         Project = string.IsNullOrEmpty(top?.Project) ? null : top.Project;
+        CheckCompaction();
         UpdatePets();
     }
 
@@ -265,6 +266,7 @@ public sealed partial class AgentViewModel : ObservableObject
     {
         _tokens = tokens;
         Raise(nameof(HasTokens), nameof(TokensText), nameof(TokensDetail), nameof(TokensShort));
+        UpdatePets(); // the paper stack
     }
 
     // ---- clock ----

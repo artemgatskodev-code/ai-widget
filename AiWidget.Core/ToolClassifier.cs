@@ -36,6 +36,25 @@ public static partial class ToolClassifier
         _ => ToolKind.None,
     };
 
+    /// <summary>What a Codex tool call's command is about (shell calls only).</summary>
+    public static CommandKind CommandOfCodex(string? name, string? input) => name switch
+    {
+        "shell" or "shell_command" or "exec_command" or "local_shell" or "container.exec" => CommandOf(CommandFromArgs(input)),
+        "exec" when ExecCmd().Match(input ?? "") is { Success: true } m => CommandOf(m.Groups[2].Value),
+        _ => CommandKind.Other,
+    };
+
+    /// <summary>What a command line is about: danger first, then push, commit, tests.</summary>
+    public static CommandKind CommandOf(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return CommandKind.Other;
+        if (Danger().IsMatch(command)) return CommandKind.Danger;
+        if (GitPush().IsMatch(command)) return CommandKind.Push;
+        if (GitCommit().IsMatch(command)) return CommandKind.Commit;
+        if (TestRun().IsMatch(command)) return CommandKind.Test;
+        return CommandKind.Other;
+    }
+
     /// <summary>A Codex tool output line that reports a failed command.</summary>
     public static bool IsFailedCodexOutput(string rawLine) => FailedOutput().IsMatch(rawLine);
 
@@ -97,6 +116,38 @@ public static partial class ToolClassifier
 
     [GeneratedRegex(@"\bcmd\s*:\s*([""'`])((?:\\.|(?!\1).)*)\1")]
     private static partial Regex ExecCmd();
+
+    // git, then its own options (-C dir, -c key=value, --no-pager…), then the subcommand.
+    private const string Git = @"\bgit(?:\s+-[Cc]\s+\S+|\s+--?[\w.-]+(?:=\S*)?)*\s+";
+
+    [GeneratedRegex(Git + @"push\b")]
+    private static partial Regex GitPush();
+
+    [GeneratedRegex(Git + @"commit\b")]
+    private static partial Regex GitCommit();
+
+    [GeneratedRegex(
+        @"\brm\s+(?:-\w*r\w*f|-\w*f\w*r|(?:-[rR]|--recursive)\s+(?:-f|--force)|(?:-f|--force)\s+(?:-[rR]|--recursive))"
+        + @"|" + Git + @"push\b[^;&|\n]*\s(?:--force(?:-with-lease)?|-f)\b"
+        + @"|" + Git + @"reset\s+--hard\b"
+        + @"|" + Git + @"clean\s+-\w*f"
+        + @"|\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b"
+        + @"|\bremove-item\b[^;&|\n]*-recurse"
+        + @"|\b(?:rd|rmdir)\s+/s\b|\bdel\s+/[sq]\b"
+        + @"|\bmkfs\b|\bdd\s+if=|\bformat\s+[a-z]:|\bchmod\s+-R\s+777\b",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex Danger();
+
+    [GeneratedRegex(
+        @"\b(?:dotnet|cargo|go|mix|deno|bun|swift)\s+test\b"
+        + @"|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b"
+        + @"|\bnpx\s+(?:jest|vitest|playwright\s+test)\b"
+        + @"|(?:^|[\s;&|(])(?:pytest|jest|vitest|rspec|phpunit|ctest|tox)\b"
+        + @"|\bpython3?\s+-m\s+(?:pytest|unittest)\b"
+        + @"|\b(?:mvn|gradle|gradlew)\b[^;&|\n]*\btest\b"
+        + @"|\bmake\s+(?:test|check)\b|\binvoke-pester\b",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex TestRun();
 
     [GeneratedRegex(@"exit_code\\*""?\s*:\s*-?[1-9]|exit code:?\s*-?[1-9]|exited with code\s*-?[1-9]|Script failed",
         RegexOptions.IgnoreCase)]

@@ -10,7 +10,14 @@ public sealed partial class AgentViewModel
     /// <summary>A turn running this long gets a coffee mug.</summary>
     public static readonly TimeSpan CoffeeAfter = TimeSpan.FromMinutes(10);
 
-    private IReadOnlyDictionary<string, ToolState> _tools = new Dictionary<string, ToolState>();
+    /// <summary>Context sizes (tokens) for the backpack: small, big, huge.</summary>
+    private static readonly long[] ContextLevels = [60_000, 110_000, 160_000];
+
+    /// <summary>Tokens used today for each sheet on the paper stack.</summary>
+    private static readonly long[] PaperLevels = [1_000_000, 5_000_000, 15_000_000, 40_000_000, 80_000_000, 150_000_000];
+
+    private IReadOnlyDictionary<string, SessionActivity> _activity = new Dictionary<string, SessionActivity>();
+    private readonly Dictionary<string, long> _lastContext = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SessionInfo> _doneSessions = new(); // finished and not yet seen, oldest first
     private bool _useMascot;
     private bool _seasonal = true;
@@ -32,25 +39,61 @@ public sealed partial class AgentViewModel
         set { if (Set(ref _seasonal, value)) UpdatePets(); }
     }
 
-    /// <summary>Current tool per session id, for agents whose session status doesn't carry it (Claude).</summary>
-    public void ApplyTools(IReadOnlyDictionary<string, ToolState> tools)
+    /// <summary>Current tool and context per session id, for agents whose session status doesn't carry them (Claude).</summary>
+    public void ApplyActivity(IReadOnlyDictionary<string, SessionActivity> activity)
     {
-        _tools = tools;
+        _activity = activity;
+        CheckCompaction();
         UpdatePets();
     }
 
     /// <summary>A tool call failed in that session: the mascot showing it grumbles.</summary>
-    public void NotifyToolFailed(string sessionId)
-    {
-        var pet = Pets.FirstOrDefault(p => string.Equals(p.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
-                  ?? (Pets is [{ IsAggregate: true } only] ? only : null);
-        pet?.RaiseToolFailed();
-    }
+    public void NotifyToolFailed(string sessionId) => PetFor(sessionId)?.RaiseToolFailed();
+
+    /// <summary>A commit or push started in that session: its mascot plants a flag or launches a rocket.</summary>
+    public void NotifyCommand(string sessionId, CommandKind kind) => PetFor(sessionId)?.RaiseCommandStarted(kind);
+
+    /// <summary>The tile showing that session: its own, or the only one there is.</summary>
+    private PetViewModel? PetFor(string sessionId) =>
+        Pets.FirstOrDefault(p => string.Equals(p.SessionId, sessionId, StringComparison.OrdinalIgnoreCase))
+        ?? (Pets is [{ IsAggregate: true } only] ? only : null);
 
     private ToolState ToolOf(SessionInfo? s) =>
         s is not { Status: AgentStatus.Working } ? ToolState.None
-        : s.Tool != ToolKind.None ? new ToolState(s.Tool, s.Tool == ToolKind.Agent ? 1 : 0)
-        : _tools.GetValueOrDefault(s.Id, ToolState.None);
+        : s.Tool != ToolKind.None ? new ToolState(s.Tool, s.Tool == ToolKind.Agent ? 1 : 0, s.Command)
+        : _activity.GetValueOrDefault(s.Id, SessionActivity.None).Tool;
+
+    /// <summary>What the command running or awaiting approval is about.</summary>
+    private CommandKind CommandOf(SessionInfo? s) =>
+        s is not { Status: AgentStatus.Working or AgentStatus.Waiting } ? CommandKind.Other
+        : s.Command != CommandKind.Other ? s.Command
+        : _activity.GetValueOrDefault(s.Id, SessionActivity.None).Tool.Command;
+
+    private long ContextOf(SessionInfo? s) =>
+        s is null ? 0
+        : s.ContextTokens > 0 ? s.ContextTokens
+        : _lastContext.GetValueOrDefault(s.Id);
+
+    private static int Level(long value, long[] steps) => steps.Count(step => value >= step);
+
+    /// <summary>
+    /// A session's context dropped to under half from a heavy one: it was compacted. Its mascot drops the backpack.
+    /// The last size seen is kept, so a momentary gap in the data isn't taken for a compaction.
+    /// </summary>
+    private void CheckCompaction()
+    {
+        var active = _sessions.Where(s => s.IsActive).ToList();
+        foreach (var s in active)
+        {
+            var now = s.ContextTokens > 0 ? s.ContextTokens : _activity.GetValueOrDefault(s.Id, SessionActivity.None).ContextTokens;
+            if (now <= 0) continue;
+            if (_lastContext.TryGetValue(s.Id, out var before) && before >= ContextLevels[0] && now < before / 2)
+                PetFor(s.Id)?.RaiseCompacted();
+            _lastContext[s.Id] = now;
+        }
+        foreach (var id in _lastContext.Keys.Where(id => active.All(s => !string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase))).ToList())
+            _lastContext.Remove(id);
+    }
 
     private static bool IsLong(SessionInfo? s) =>
         s is { Status: AgentStatus.Working, Started: { } st } && DateTimeOffset.Now - st >= CoffeeAfter;
@@ -129,6 +172,7 @@ public sealed partial class AgentViewModel
                 ? (!UseMascot && ActiveSessions.Count > 1 ? ActiveSessions.Count.ToString() : null)
                 : (i == slots.Count - 1 && hidden > 0 ? $"+{hidden}" : null);
             var working = indicator == Indicator.Working;
+            var busy = indicator is Indicator.Working or Indicator.Waiting;
             pet.Update(new PetState(
                 Session: pet.IsAggregate ? null : session,
                 Indicator: indicator,
@@ -137,7 +181,11 @@ public sealed partial class AgentViewModel
                 LimitLevel: LimitLevel,
                 UseMascot: UseMascot,
                 Seasonal: Seasonal,
-                CountText: count));
+                CountText: count,
+                Command: busy ? CommandOf(source) : CommandKind.Other,
+                ContextLevel: busy ? Level(ContextOf(source), ContextLevels) : 0,
+                PaperLevel: Level(_tokens?.Total ?? 0, PaperLevels),
+                Model: source is null ? null : source.Model ?? _models.GetValueOrDefault(source.Id)));
         }
     }
 
